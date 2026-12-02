@@ -1,7 +1,7 @@
 # Closebook — System Architecture (`docs/ARCHITECTURE.md`)
 
 > **Living Document Rule:** Keep this file **under 120 lines**. Every agent MUST read this file before scanning directories.
-> **Current State:** Cycle 0 (Constitution, Subagents & Living Docs initialized; application code starts in Cycle 1).
+> **Current State:** Cycle 1 Complete (Next.js 15 App Router, `@supabase/ssr` 3-client pipeline, `server-only` + Zod env/common contracts, Vitest & GitHub Actions CI active; SQL schema & Auth begin in Cycle 2).
 
 ## 1. System Overview
 
@@ -9,46 +9,49 @@
 
 ```mermaid
 flowchart LR
-  UI["Next.js App Router UI\n(RSC + Client Leaves)"] -->|Typed Server Actions + Zod| SA["Server Actions & API\n(@supabase/ssr User Client)"]
+  REQ["Browser Request"] -->|Cookies| MW["src/middleware.ts\nupdateSession (auth.getUser)"]
+  MW --> UI["Next.js App Router UI\n(RSC + Client Leaves)"]
+  UI -->|Typed Server Actions + Zod| SA["Server Actions & API\n(@supabase/ssr + server-only)"]
   SA -->|JWT + RLS (initPlan)| DB[("Supabase Postgres\n+ Private VDR Storage")]
-  EXT["External Providers\n(Email / Calendar / VDR)"] -->|HMAC Verified + Idempotent| WH["Webhooks & Sync Workers\n(Scoped service_role)"]
+  EXT["External Providers"] -->|HMAC + Idempotent| WH["Webhooks & Sync\n(Scoped service_role)"]
   WH --> AI["Gemini Structured Output\n(Zod Validated)"]
   AI -->|status = 'pending' ONLY| DB
 ```
 
 ### Core Trust & Isolation Invariants
-1. **Database-Enforced Multi-Tenancy:** Every tenant table carries `organization_id`, composite indexes, RLS policies using `(SELECT auth.uid())`, and `BEFORE UPDATE` triggers blocking self-role escalation.
-2. **Zero Secret Leakage:** User-facing Server Actions and routes exclusively use the cookie-bound `@supabase/ssr` client. `SUPABASE_SERVICE_ROLE_KEY` is restricted to signature-verified webhooks and background/Edge workers.
-3. **Strict Validation & Idempotency:** Zod validates every boundary (forms, actions, routes, webhooks, env vars, and Gemini JSON). Syncs/webhooks deduplicate on unique provider IDs.
-4. **Human-in-the-Loop AI:** AI outputs (`sentiment`, `objections`, `indicated_commitment`, `next_steps`) are stored as `pending` suggestions and NEVER mutate live deal stages or commitment totals without an explicit user click.
+1. **Database-Enforced Multi-Tenancy:** Every tenant table (starting Cycle 2) carries `organization_id`, composite indexes, RLS policies using `(SELECT auth.uid())`, and `BEFORE UPDATE` triggers blocking self-role escalation.
+2. **Zero Secret Leakage:** `src/lib/supabase/server.ts` and `src/lib/schemas/env.server.ts` enforce compile-time `import "server-only"`, while `publicEnvSchema` blocks `sb_secret_*` and `service_role` JWTs from `NEXT_PUBLIC_*` vars.
+3. **Strict Validation & Idempotency:** Zod validates every boundary (`http:`/`https:` URLs, non-`-0` integer cents, explicit-TZ timestamps, forms, actions, webhooks, and Gemini JSON). Syncs deduplicate on unique provider IDs.
+4. **Human-in-the-Loop AI:** AI extractions are stored as `pending` suggestions and NEVER mutate live deal stages or commitment totals without an explicit user click.
 
 ## 2. Repository & Subagent Ownership Map
 
 | Path / Glob | Owner | Purpose |
 | :--- | :--- | :--- |
-| `AGENTS.md`, `docs/*.md` | `Orchestrator` | Engineering constitution & living architecture/backend/frontend/interview docs |
+| `AGENTS.md`, `docs/*.md`, root toolchain & `src/middleware.ts` | `Orchestrator` | Constitution, living docs, build/lint/test/CI configs (`playwright` deferred to Cycle 8) & middleware entry |
 | `.agents/agents/*.md` | `Orchestrator` | 5 specialized read-only & write-scoped subagent definitions |
-| `supabase/migrations/**`, `supabase/seed.sql` | `db-backend-builder` | Versioned SQL schemas, indexes, RLS policies, triggers, synthetic seeds |
-| `src/lib/supabase/**`, `src/lib/schemas/**` | `db-backend-builder` | SSR/browser/guarded-admin Supabase clients & shared Zod schemas |
+| `supabase/migrations/**`, `supabase/seed.sql` | `db-backend-builder` | Versioned SQL schemas, indexes, RLS policies, triggers, synthetic seeds (starts Cycle 2) |
+| `src/lib/supabase/**`, `src/lib/schemas/**` | `db-backend-builder` | `@supabase/ssr` client/server/middleware helpers & shared Zod/env/currency/UTC contracts |
 | `src/lib/services/**`, `src/actions/**` | `db-backend-builder` | Domain read/write services & authenticated, Zod-validated Server Actions |
 | `src/app/api/**` *(excl. `webhooks/**`)* | `db-backend-builder` | User-scoped Route Handlers (e.g., audited VDR signed URL endpoints) |
 | `supabase/functions/**`, `src/lib/sync/**` | `integrations-ai-builder` | Edge Functions & idempotent external email/calendar/VDR sync workers |
 | `src/lib/ai/**`, `src/app/api/webhooks/**` | `integrations-ai-builder` | Gemini structured extraction pipelines & HMAC-verified webhook receivers |
-| `src/components/**`, `src/hooks/**` | `ui-builder` | Institutional `shadcn/ui` components, forms, tables, HITL review cards |
-| `src/app/**/{page,layout,loading,error}.tsx` | `ui-builder` | Next.js App Router views, RSC data wiring, skeletons & error boundaries |
-| `tests/{backend,rls}/**` | `db-backend-builder` | Vitest unit tests & cross-tenant RLS isolation / role-escalation suites |
+| `src/components/**` (incl. `ui/utils.ts`), `src/hooks/**` | `ui-builder` | Institutional light-mode `shadcn/ui` primitives, layouts, forms & HITL review cards |
+| `src/app/**/{page,layout,loading,error,not-found}.tsx`, `globals.css` | `ui-builder` | Next.js App Router RSC views, design tokens (`tabular-nums`), skeletons & error boundaries |
+| `tests/{backend,rls}/**` | `db-backend-builder` | Vitest unit tests (`34` passing in Cycle 1) & cross-tenant RLS isolation suites |
 | `tests/{integrations,ai}/**` | `integrations-ai-builder` | Webhook signature, replay idempotency & Gemini Zod/HITL Vitest suites |
-| `tests/e2e/**` | `ui-builder` | Playwright end-to-end institutional user journeys |
+| `tests/e2e/**` | `ui-builder` | Playwright end-to-end institutional user journeys (Cycle 8) |
 
-## 3. Seven-Cycle Production Roadmap
+## 3. Eight-Cycle Production Roadmap
 
 | Cycle | Milestone | Core Deliverables | Status |
 | :--- | :--- | :--- | :--- |
 | **Cycle 0** | **Engineering Constitution** | `AGENTS.md`, 5 subagents in `.agents/agents/`, 4 living docs in `docs/`. | **Done** |
-| **Cycle 1** | **Foundation, Auth & Multi-Tenant RBAC** | Next.js + TS strict + Tailwind/`shadcn/ui` + Vitest/Playwright/CI scaffold; Supabase SSR auth; `organizations` & `organization_members` with RLS + role-escalation triggers; org onboarding & switcher. | Pending |
-| **Cycle 2** | **Funds & Institutional LP Directory** | `funds`, `lp_institutions`, `lp_contacts` schemas & RLS; mandate filtering, search & pagination; purely fictitious institutional seed data; cross-tenant RLS test suite. | Pending |
-| **Cycle 3** | **Capital Formation Pipeline & Commitments** | `deals` & `deal_stage_events` schemas; Kanban + tabular LP pipeline; soft-circle, hard-circle & closed commitment ledger; fund close target progress analytics. | Pending |
-| **Cycle 4** | **Virtual Data Room (VDR) & Audit Trail** | Private Supabase Storage bucket; `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_audit_logs`; short-lived signed URLs, watermark metadata & immutable view/download tracking. | Pending |
-| **Cycle 5** | **Idempotent Email & Meeting Sync** | Signature-verified webhook endpoints; `webhook_events` & `communications` tables with provider-ID idempotency; timeline of synced LP threads & meeting transcripts per deal. | Pending |
-| **Cycle 6** | **Human-in-the-Loop AI Intelligence** | Gemini structured Zod extraction (`ai_suggestions` with `status = 'pending'`) for sentiment, objections, indicated commitments & next steps; interactive Approve / Edit & Approve / Dismiss UI + audit log. | Pending |
-| **Cycle 7** | **Roadshows, Executive Analytics & E2E** | `roadshows` & `roadshow_meetings` itineraries, AI pre-meeting LP briefings, GP executive fundraising dashboard, full Playwright E2E suite & final security hardening. | Pending |
+| **Cycle 1** | **Foundation, Supabase SSR, Vitest & CI** | Next.js 15 + TS strict + Tailwind/`shadcn/ui` light-mode shell; `server-only` + Zod env/common schemas; `@supabase/ssr` client/server/middleware; Vitest (`34` tests) & GitHub Actions CI. | **Done** |
+| **Cycle 2** | **Multi-Tenant Auth, Orgs, RBAC & RLS** | Sign-in/sign-up/callback flows; `organizations`, `organization_members`, `audit_logs` migrations; `(SELECT auth.uid())` RLS; `BEFORE UPDATE` role-escalation triggers; org onboarding/switcher & RLS tests. | **Next** |
+| **Cycle 3** | **Funds & Institutional LP Directory** | `funds`, `lp_institutions`, `lp_contacts` schemas & RLS; mandate filtering, search & pagination; purely fictitious institutional seed data. | Pending |
+| **Cycle 4** | **Capital Formation Pipeline & Commitments** | `deals`, `deal_commitments`, `deal_stage_events`; Kanban + tabular pipeline; soft-circle, hard-circle & closed ledger; fund close analytics. | Pending |
+| **Cycle 5** | **Virtual Data Room (VDR) & Audit Trail** | Private Storage bucket `vdr-documents`; `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs`; signed URLs & watermark metadata. | Pending |
+| **Cycle 6** | **Idempotent Email & Meeting Sync** | HMAC-verified webhooks; `webhook_events` & `communications` with provider-ID `ON CONFLICT` idempotency; synced LP timeline. | Pending |
+| **Cycle 7** | **Human-in-the-Loop AI Intelligence** | Gemini structured Zod extraction (`ai_suggestions` with `status = 'pending'`), verbatim quotes, Approve / Edit & Approve / Dismiss UI + audit log. | Pending |
+| **Cycle 8** | **Roadshows, Executive Analytics & E2E** | `roadshows`, `roadshow_meetings`, AI pre-meeting LP briefs, GP executive fundraising dashboard, Playwright E2E suite & final security hardening. | Pending |

@@ -1,0 +1,43 @@
+name: Closebook CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gates:
+    name: Typecheck, Lint, Test & Build
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://synthetic-closebook-ci.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: sb_publishable_synthetic_closebook_ci_key_000000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Gate 1 — Strict TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Gate 2 — ESLint check
+        run: npm run lint
+
+      - name: Gate 3 — Vitest unit tests
+        run: npm test
+
+      - name: Gate 4 — Production Next.js build
+        run: npm run build

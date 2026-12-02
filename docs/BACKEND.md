@@ -1,55 +1,56 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 0 Initialized — Baseline standards and templates established ahead of Cycle 1 schema creation.
+> **Current State:** Cycle 1 Complete — `@supabase/ssr` 3-client pipeline, `server-only` boundaries, Zod env/common contracts, and `34` Vitest unit tests active. SQL migrations begin in Cycle 2.
 
 ---
 
-## 1. Schema Registry (Updated Per Cycle)
+## 1. Active Backend Modules (Cycle 1)
 
-*No migrations applied yet (Cycle 0). As each cycle completes, document every active migration and table below.*
+### 1.1 Environment & Shared Domain Schemas (`src/lib/schemas/**`)
+- `src/lib/schemas/env.ts` *(Client-Safe Public Contract)*:
+  - `httpUrlSchema`: Restricts URLs strictly to `http:` and `https:` protocols (blocking `javascript:`, `data:`, `ftp:`).
+  - `isServiceRoleOrSecretKey(key)`: Rejects `sb_secret_*` (case-insensitive) and 3-segment Base64 / Base64URL JWTs carrying `"role": "service_role"`.
+  - `publicEnvSchema`, `parsePublicEnv`, `getPublicEnv`, `getPublicEnvStatus`: Static `process.env.NEXT_PUBLIC_*` reads for Next.js client bundling plus non-throwing readiness checks.
+- `src/lib/schemas/env.server.ts` *(Guarded by `import "server-only"` on line 1)*:
+  - `serverEnvSchema`, `parseServerEnv`, `getServerEnv`: Extends `publicEnvSchema` with `NODE_ENV`, optional Cycle 6/7 `SUPABASE_SERVICE_ROLE_KEY` & `GEMINI_API_KEY`, `.superRefine` preventing `SUPABASE_SERVICE_ROLE_KEY === NEXT_PUBLIC_SUPABASE_ANON_KEY`, and defense-in-depth `typeof window !== "undefined"` runtime throw.
+- `src/lib/schemas/common.ts` *(Pure Shared Contracts & Deterministic Formatters)*:
+  - `ActionResult<T>` discriminated union, `uuidSchema`, `orgSlugSchema` (`3..48` lowercase kebab-case), `centsSchema` (safe non-negative integers explicitly rejecting IEEE-754 `-0` via `!Object.is(val, -0)`), `supportedCurrencySchema` (`"USD" | "EUR" | "GBP"`).
+  - `formatCompactCurrencyFromCents` & `formatExactCurrencyFromCents`: Integer-cents formatters rejecting `-0`, floats, negatives, and unsafe integers.
+  - `formatInstitutionalUtcDate`: Accepts strict `YYYY-MM-DD` or explicit-timezone ISO/PostgreSQL `TIMESTAMPTZ` strings (`Z`, `[+-]HH`, `[+-]HH:MM`), computing UTC epoch milliseconds deterministically via `setUTCFullYear`/`setUTCHours` (rejecting ambiguous timezone-less date-time strings).
 
-### Planned Domain Sections
-1. **Identity & Multi-Tenancy (Cycle 1):** `organizations`, `organization_members`, `audit_logs`
-2. **Funds & LP CRM (Cycle 2):** `funds`, `lp_institutions`, `lp_contacts`
-3. **Pipeline & Commitments (Cycle 3):** `deals`, `deal_commitments`, `deal_stage_events`
-4. **Virtual Data Room (Cycle 4):** `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs` + Private Storage bucket `vdr-documents`
-5. **Communications & Sync (Cycle 5):** `webhook_events`, `communications`, `communication_participants`
-6. **AI Deal Intelligence (Cycle 6):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed')`)
-7. **Investor Roadshows (Cycle 7):** `roadshows`, `roadshow_meetings`, `meeting_briefs`
+### 1.2 Supabase SSR 3-Client Pipeline (`src/lib/supabase/**` + `src/middleware.ts`)
+- `src/lib/supabase/client.ts`: `createBrowserSupabaseClient()` using `createBrowserClient` + `getPublicEnv()`.
+- `src/lib/supabase/server.ts` *(Guarded by `import "server-only"` on line 1)*: `createServerSupabaseClient()` using `await cookies()` + safe `try / catch` inside `setAll` for read-only RSC renders vs cookie-writing Server Actions.
+- `src/lib/supabase/middleware.ts` (+ `src/middleware.ts` delegator): `updateSession(request)` checks `getPublicEnvStatus()` (passing through gracefully when unconfigured), invokes `await supabase.auth.getUser()` (never `getSession()`), syncs refreshed cookies onto both `request.cookies` and `NextResponse`, and passes unauthenticated traffic through until Cycle 2 auth routes arrive.
 
 ---
 
-## 2. PostgreSQL & RLS Engineering Standards
+## 2. Schema Registry (Updated Per Cycle)
 
-### 2.1 Mandatory Table Anatomy
-Every tenant-scoped table in `public` MUST follow this baseline pattern in `supabase/migrations/<timestamp>_<name>.sql`:
-```sql
-CREATE TABLE public.<table_name> (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  organization_id UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
-  -- domain columns...
-  created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+*Zero SQL migrations in Cycle 1 by explicit scope split. Planned domain progression across Cycles 2–8:*
 
-CREATE INDEX idx_<table_name>_org_id ON public.<table_name>(organization_id);
+1. **Identity & Multi-Tenancy (Cycle 2):** `organizations`, `organization_members`, `audit_logs`
+2. **Funds & LP CRM (Cycle 3):** `funds`, `lp_institutions`, `lp_contacts`
+3. **Pipeline & Commitments (Cycle 4):** `deals`, `deal_commitments`, `deal_stage_events`
+4. **Virtual Data Room (Cycle 5):** `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs` + Private Storage bucket `vdr-documents`
+5. **Communications & Sync (Cycle 6):** `webhook_events`, `communications`, `communication_participants`
+6. **AI Deal Intelligence (Cycle 7):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed')`)
+7. **Investor Roadshows (Cycle 8):** `roadshows`, `roadshow_meetings`, `meeting_briefs`
 
-ALTER TABLE public.<table_name> ENABLE ROW LEVEL SECURITY;
-```
+---
 
-### 2.2 `initPlan` Optimization in RLS Policies
-Never call `auth.uid()` bare inside an RLS predicate (which re-evaluates per row). Always wrap it in `(SELECT auth.uid())`:
+## 3. PostgreSQL & RLS Engineering Standards (Enforced Starting Cycle 2)
+
+### 3.1 Mandatory Table Anatomy & `initPlan` RLS Pattern
+Every tenant-scoped table MUST include `organization_id UUID NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE`, explicit composite/FK indexes, `ENABLE ROW LEVEL SECURITY` in its creation migration, and scalar subselects `(SELECT auth.uid())` inside all RLS predicates:
 ```sql
 CREATE POLICY "<table_name>_select_org_member"
   ON public.<table_name>
-  FOR SELECT
-  TO authenticated
+  FOR SELECT TO authenticated
   USING (
     EXISTS (
-      SELECT 1
-      FROM public.organization_members om
+      SELECT 1 FROM public.organization_members om
       WHERE om.organization_id = <table_name>.organization_id
         AND om.user_id = (SELECT auth.uid())
         AND om.status = 'active'
@@ -57,58 +58,33 @@ CREATE POLICY "<table_name>_select_org_member"
   );
 ```
 
-### 2.3 Privilege-Escalation & Tenant-Immutability Triggers
-- Attach a `BEFORE UPDATE` trigger on `organization_members` (and sensitive domain tables) ensuring:
-  - `NEW.organization_id` CANNOT be mutated after `INSERT`.
-  - A user CANNOT update their own `role` or elevate any member to a role higher than their own unless verified as an active organization `owner`/`admin`.
-  - Immutable audit fields (`created_at`, `created_by`) cannot be overwritten.
+### 3.2 Privilege-Escalation & Tenant-Immutability Triggers
+Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables blocking `organization_id` mutation, self-role escalation, and tampering with immutable audit fields (`created_at`, `created_by`).
 
 ---
 
-## 3. Living RLS Policy Matrix
+## 4. Living RLS Policy Matrix
 
-*Populate and maintain a row for every table and Storage bucket introduced in `supabase/migrations/`.*
+*No database tables created yet in Cycle 1. Populate starting in Cycle 2:*
 
 | Table / Bucket | Tenant Key | `SELECT` | `INSERT` | `UPDATE` | `DELETE` | Trigger / Extra Guard | Cycle |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| *(Template)* `organizations` | `id` | Active member (`(SELECT auth.uid())`) | Authenticated onboarding RPC | `owner`, `admin` | `owner` only | Slug & audit immutability trigger | Cycle 1 |
-| *(Template)* `organization_members` | `organization_id` | Active member of same org | `owner`, `admin` | `owner`, `admin` | `owner`, `admin` | `BEFORE UPDATE` blocks self-role escalation & `organization_id` change | Cycle 1 |
+| *(Template)* `organizations` | `id` | Active member (`(SELECT auth.uid())`) | Authenticated onboarding RPC | `owner`, `admin` | `owner` only | Slug & audit immutability trigger | Cycle 2 |
+| *(Template)* `organization_members` | `organization_id` | Active member of same org | `owner`, `admin` | `owner`, `admin` | `owner`, `admin` | `BEFORE UPDATE` blocks self-role escalation & `organization_id` change | Cycle 2 |
 
 ---
 
-## 4. Server Action, API, Webhook & AI Contract Standards
+## 5. Server Action, Webhook & HITL AI Contract Standards
 
-### 4.1 User-Facing Server Actions (`src/actions/**`)
-1. **Client Type:** Always instantiate the cookie-bound `@supabase/ssr` client (`createServerClient`). **`SUPABASE_SERVICE_ROLE_KEY` is strictly forbidden.**
-2. **Validation:** Parse raw inputs first with `Schema.safeParse(input)` from `src/lib/schemas/**`.
-3. **Standard Return Envelope:**
-   ```ts
-   export type ActionResult<T> =
-     | { success: true; data: T }
-     | { success: false; error: string; code?: string; fieldErrors?: Record<string, string[]> };
-   ```
-4. **Error Hygiene:** Log internal database diagnostics server-side; never leak raw Postgres constraint names, SQL snippets, or stack traces to the client.
-
-### 4.2 Webhooks & Sync Workers (`src/app/api/webhooks/**`, `src/lib/sync/**`, `supabase/functions/**`)
-1. **Module Boundary:** Include `import "server-only"` at line 1 of every `src/lib/sync/**`, `src/lib/ai/**`, and `src/lib/supabase/admin.ts` file.
-2. **Signature First:** Read raw request bytes (`await req.text()`), verify provider HMAC signature via `crypto.timingSafeEqual` BEFORE JSON/Zod parsing or admin DB access.
-3. **Idempotency:** Persist or upsert with `UNIQUE (organization_id, provider, external_id)` or `webhook_events (provider, provider_event_id)` using `ON CONFLICT DO NOTHING` so webhook retries never duplicate rows or re-trigger billable Gemini calls.
-4. **Explicit Tenant Scoping:** Even when using `service_role`, every query MUST include `.eq("organization_id", verifiedOrganizationId)`.
-
-### 4.3 Gemini Structured Output & Human-in-the-Loop (HITL) Contract
-1. Configure `@google/genai` with a strict JSON response schema AND re-validate the parsed response with a matching **Zod** schema.
-2. Write extracted LP intelligence (`sentiment`, `objections`, `indicated_commitment_cents`, `suggested_stage`, `next_steps`, `evidence_quote`) exclusively to `ai_suggestions` with `status = 'pending'`.
-3. Live tables (`deals`, `deal_commitments`) may ONLY be updated when a user invokes an authenticated approval Server Action (`approveSuggestionAction` / `editAndApproveSuggestionAction`), executing atomically alongside an `audit_logs` entry.
+1. **User-Facing Server Actions (`src/actions/**`):** Cookie-bound `createServerSupabaseClient()` ONLY (never `service_role`), Zod `safeParse` validation first, returning `ActionResult<T>` without leaking SQL/stack traces.
+2. **Webhooks & Sync (`src/app/api/webhooks/**`, `src/lib/sync/**`, `supabase/functions/**`):** `import "server-only"`, constant-time raw-body HMAC verification before admin DB access, provider-ID `ON CONFLICT` idempotency, and explicit `.eq("organization_id", verifiedOrganizationId)` scoping.
+3. **Gemini HITL Pipeline (`src/lib/ai/**`):** `@google/genai` structured JSON schema + Zod re-validation, writing strictly to `ai_suggestions` with `status = 'pending'` and verbatim source quotes. Live deal/commitment mutations require an explicit authenticated user approval action + `audit_logs` record.
 
 ---
 
-## 5. Pre-Merge Backend Security Checklist
+## 6. Pre-Merge Backend Security Checklist
 
-- [ ] Every new/changed table has `organization_id`, FK/composite indexes, and `ENABLE ROW LEVEL SECURITY`.
-- [ ] Every RLS policy uses `(SELECT auth.uid())` and is covered by cross-tenant Vitest tests (Org A vs Org B).
-- [ ] `BEFORE UPDATE` triggers prevent `organization_id` reassignment and role privilege escalation.
-- [ ] Zero `SUPABASE_SERVICE_ROLE_KEY` or `GEMINI_API_KEY` imports exist in client code, `src/actions/**`, or user-facing API routes.
-- [ ] All inputs, query params, webhook payloads, env vars, and LLM outputs are validated via Zod.
-- [ ] External sync/webhook handlers pass duplicate-replay idempotency tests.
-- [ ] AI pipelines write `status = 'pending'` only and cannot directly mutate live deal stages or commitment totals.
-- [ ] Seed and test fixtures use 100% fictitious institutional entities.
+- [x] `import "server-only"` guards server-only Supabase & env modules; `.gitignore` blocks `.env*` (`!.env.example`).
+- [x] `publicEnvSchema` enforces `http:`/`https:` URLs and blocks `sb_secret_*` / `service_role` JWTs.
+- [x] `centsSchema` rejects IEEE-754 `-0`/floats; `formatInstitutionalUtcDate` rejects timezone-less date-time strings.
+- [ ] *(Cycle 2+)* Every table has `organization_id`, indexes, `ENABLE ROW LEVEL SECURITY`, `(SELECT auth.uid())`, `BEFORE UPDATE` triggers, and cross-tenant Vitest RLS tests.
