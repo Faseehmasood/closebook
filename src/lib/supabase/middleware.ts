@@ -1,16 +1,57 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import type { User } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { sanitizeInternalRedirectPath } from "@/lib/schemas/auth";
 import { getPublicEnvStatus } from "@/lib/schemas/env";
+
+interface PendingCookieMutation {
+  name: string;
+  value: string;
+  options: CookieOptions;
+}
+
+function isProtectedWorkspaceRoute(pathname: string): boolean {
+  return pathname === "/app" || pathname.startsWith("/app/");
+}
+
+function isGuestOnlyAuthRoute(pathname: string): boolean {
+  return (
+    pathname === "/login" ||
+    pathname.startsWith("/login/") ||
+    pathname === "/signup" ||
+    pathname.startsWith("/signup/")
+  );
+}
+
+function createRedirectWithCookies(
+  targetUrl: URL,
+  cookiesToApply: PendingCookieMutation[],
+): NextResponse {
+  const redirectResponse = NextResponse.redirect(targetUrl);
+  for (const { name, value, options } of cookiesToApply) {
+    redirectResponse.cookies.set(name, value, options);
+  }
+  return redirectResponse;
+}
 
 export async function updateSession(
   request: NextRequest,
 ): Promise<NextResponse> {
+  const { pathname, search } = request.nextUrl;
   const envStatus = getPublicEnvStatus();
+
   if (!envStatus.configured) {
+    if (isProtectedWorkspaceRoute(pathname)) {
+      const loginUrl = new URL("/login", request.url);
+      loginUrl.searchParams.set("reason", "env_unconfigured");
+      return NextResponse.redirect(loginUrl);
+    }
+
     return NextResponse.next({ request });
   }
 
   let supabaseResponse = NextResponse.next({ request });
+  let capturedCookiesToSet: PendingCookieMutation[] = [];
 
   const supabase = createServerClient(
     envStatus.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -20,13 +61,8 @@ export async function updateSession(
         getAll() {
           return request.cookies.getAll();
         },
-        setAll(
-          cookiesToSet: {
-            name: string;
-            value: string;
-            options: CookieOptions;
-          }[],
-        ) {
+        setAll(cookiesToSet: PendingCookieMutation[]) {
+          capturedCookiesToSet = cookiesToSet;
           cookiesToSet.forEach(({ name, value }) => {
             request.cookies.set(name, value);
           });
@@ -39,14 +75,38 @@ export async function updateSession(
     },
   );
 
+  let authenticatedUser: User | null = null;
+
   try {
     // Always call `getUser()` rather than `getSession()` on the server so the
     // JWT is cryptographically re-validated with Supabase Auth.
-    // Auth route redirects are intentionally deferred to Cycle 2.
-    await supabase.auth.getUser();
+    const { data, error } = await supabase.auth.getUser();
+    if (!error && data.user) {
+      authenticatedUser = data.user;
+    }
   } catch {
-    // Gracefully degrade if Supabase Auth is temporarily unreachable so public
-    // and unconfigured local previews continue rendering cleanly.
+    // Treat transient upstream auth failures as unauthenticated so protected
+    // `/app/**` routes fail closed while public routes continue rendering cleanly.
+    authenticatedUser = null;
+  }
+
+  if (isProtectedWorkspaceRoute(pathname) && !authenticatedUser) {
+    const intendedTarget = sanitizeInternalRedirectPath(
+      `${pathname}${search}`,
+      "/app",
+    );
+    const loginUrl = new URL("/login", request.url);
+    loginUrl.searchParams.set("next", intendedTarget);
+    return createRedirectWithCookies(loginUrl, capturedCookiesToSet);
+  }
+
+  if (isGuestOnlyAuthRoute(pathname) && authenticatedUser) {
+    const safeNext = sanitizeInternalRedirectPath(
+      request.nextUrl.searchParams.get("next"),
+      "/app",
+    );
+    const destinationUrl = new URL(safeNext, request.url);
+    return createRedirectWithCookies(destinationUrl, capturedCookiesToSet);
   }
 
   return supabaseResponse;

@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { InstitutionalFooter } from "@/components/layout/institutional-footer";
 import { InstitutionalHeader } from "@/components/layout/institutional-header";
+import { PublicChromeFrame } from "@/components/layout/public-chrome-frame";
 
 export const metadata: Metadata = {
   title: {
@@ -30,11 +31,12 @@ export default function RootLayout({
         >
           Skip to main content
         </a>
-        <InstitutionalHeader />
-        <main id="main-content" className="flex-1">
+        <PublicChromeFrame
+          header={<InstitutionalHeader />}
+          footer={<InstitutionalFooter />}
+        >
           {children}
-        </main>
-        <InstitutionalFooter />
+        </PublicChromeFrame>
       </body>
     </html>
   );

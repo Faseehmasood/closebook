@@ -1,0 +1,336 @@
+import fs from "node:fs";
+import path from "node:path";
+import { PGlite, type Results } from "@electric-sql/pglite";
+
+export const SEED_USERS = {
+  elena: {
+    id: "11111111-1111-4111-8111-111111111101",
+    email: "elena.vance@redwoodcrest.example",
+  },
+  marcus: {
+    id: "11111111-1111-4111-8111-111111111102",
+    email: "marcus.thorne@redwoodcrest.example",
+  },
+  priya: {
+    id: "11111111-1111-4111-8111-111111111103",
+    email: "priya.nair@solsticemunicipal.example",
+  },
+  claire: {
+    id: "11111111-1111-4111-8111-111111111104",
+    email: "claire.beaumont@borealisendowment.example",
+  },
+  henrik: {
+    id: "11111111-1111-4111-8111-111111111105",
+    email: "henrik.lindqvist@kestrelheritage.example",
+  },
+  nadia: {
+    id: "11111111-1111-4111-8111-111111111106",
+    email: "nadia.okafor@meridianpension.example",
+  },
+} as const;
+
+export const SEED_ORGS = {
+  redwoodSandbox: {
+    id: "22222222-2222-4222-8222-222222222201",
+    slug: "redwood-crest-capital",
+  },
+  solstice: {
+    id: "22222222-2222-4222-8222-222222222202",
+    slug: "solstice-municipal-partners",
+  },
+  kestrel: {
+    id: "22222222-2222-4222-8222-222222222203",
+    slug: "kestrel-heritage-office",
+  },
+} as const;
+
+const SUPABASE_AUTH_BOOTSTRAP_SQL = `
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    CREATE ROLE anon NOLOGIN NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    CREATE ROLE authenticated NOLOGIN NOINHERIT;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
+  END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+-- Emulate Supabase default privileges: every object later created in public schema by this role is
+-- automatically granted to anon/authenticated/service_role, so a forgotten REVOKE in a migration
+-- shows up as a failing privilege test instead of being hidden by PGlite's stricter defaults.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+
+CREATE SCHEMA IF NOT EXISTS auth;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS auth.users (
+  instance_id UUID DEFAULT '00000000-0000-0000-0000-000000000000',
+  id UUID PRIMARY KEY,
+  aud VARCHAR(255) DEFAULT 'authenticated',
+  role VARCHAR(255) DEFAULT 'authenticated',
+  email VARCHAR(255) UNIQUE,
+  encrypted_password VARCHAR(255) DEFAULT '',
+  email_confirmed_at TIMESTAMPTZ,
+  raw_app_meta_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  raw_user_meta_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  confirmation_token VARCHAR(255) DEFAULT '',
+  email_change VARCHAR(255) DEFAULT '',
+  email_change_token_new VARCHAR(255) DEFAULT '',
+  recovery_token VARCHAR(255) DEFAULT '',
+  -- Real Supabase auth.users columns consulted by invitation eligibility checks (nullable in stub).
+  deleted_at TIMESTAMPTZ,
+  is_anonymous BOOLEAN DEFAULT false,
+  is_sso_user BOOLEAN DEFAULT false,
+  banned_until TIMESTAMPTZ
+);
+
+REVOKE ALL ON TABLE auth.users FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION auth.uid()
+RETURNS UUID
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT COALESCE(
+    NULLIF(current_setting('request.jwt.claim.sub', true), ''),
+    (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
+  )::uuid;
+$$;
+
+GRANT EXECUTE ON FUNCTION auth.uid() TO PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION auth.role()
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT COALESCE(
+    NULLIF(current_setting('request.jwt.claim.role', true), ''),
+    (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'),
+    current_user::text
+  );
+$$;
+
+GRANT EXECUTE ON FUNCTION auth.role() TO PUBLIC, anon, authenticated, service_role;
+`;
+
+export interface PGliteSupabaseHarness {
+  db: PGlite;
+  queryAsUser: <TRow = Record<string, unknown>>(
+    userId: string,
+    sql: string,
+    params?: unknown[],
+  ) => Promise<Results<TRow>>;
+  queryAsAnon: <TRow = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ) => Promise<Results<TRow>>;
+  queryAsAdmin: <TRow = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ) => Promise<Results<TRow>>;
+  close: () => Promise<void>;
+}
+
+export async function createPGliteSupabaseHarness(): Promise<PGliteSupabaseHarness> {
+  const db = new PGlite();
+  const repoRoot = process.cwd();
+
+  const migrationPath = path.join(
+    repoRoot,
+    "supabase/migrations/20261203000001_init_multitenant_auth_rbac.sql",
+  );
+  const seedPath = path.join(repoRoot, "supabase/seed.sql");
+
+  const migrationSql = fs.readFileSync(migrationPath, "utf8");
+  const seedSql = fs.readFileSync(seedPath, "utf8");
+
+  await db.exec(SUPABASE_AUTH_BOOTSTRAP_SQL);
+  await db.exec(migrationSql);
+  await db.exec(seedSql);
+
+  return {
+    db,
+    async queryAsUser<TRow = Record<string, unknown>>(
+      userId: string,
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<Results<TRow>> {
+      return db.transaction(async (tx) => {
+        await tx.exec("SET LOCAL ROLE authenticated;");
+        await tx.query(
+          "SELECT set_config('request.jwt.claim.role', 'authenticated', true), set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true);",
+          [
+            userId,
+            JSON.stringify({ sub: userId, role: "authenticated", aud: "authenticated" }),
+          ],
+        );
+        return tx.query<TRow>(sql, params);
+      });
+    },
+    async queryAsAnon<TRow = Record<string, unknown>>(
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<Results<TRow>> {
+      return db.transaction(async (tx) => {
+        await tx.exec("SET LOCAL ROLE anon;");
+        await tx.exec(
+          "SELECT set_config('request.jwt.claim.role', 'anon', true), set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '{\"role\":\"anon\"}', true);",
+        );
+        return tx.query<TRow>(sql, params);
+      });
+    },
+    async queryAsAdmin<TRow = Record<string, unknown>>(
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<Results<TRow>> {
+      return db.transaction(async (tx) => {
+        await tx.exec("RESET ROLE;");
+        await tx.exec(
+          "SELECT set_config('request.jwt.claim.role', 'postgres', true), set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true);",
+        );
+        return tx.query<TRow>(sql, params);
+      });
+    },
+    async close(): Promise<void> {
+      await db.close();
+    },
+  };
+}
+
+export async function expectPostgresErrorCode(
+  operation: Promise<unknown>,
+  expectedCode: string,
+): Promise<void> {
+  let caughtError: unknown = null;
+  try {
+    await operation;
+  } catch (err) {
+    caughtError = err;
+  }
+
+  if (!caughtError || typeof caughtError !== "object") {
+    throw new Error(
+      `Expected PostgreSQL error with code "${expectedCode}", but query succeeded without throwing.`,
+    );
+  }
+
+  const actualCode = (caughtError as { code?: unknown }).code;
+  if (actualCode !== expectedCode) {
+    const actualMessage = (caughtError as { message?: unknown }).message;
+    throw new Error(
+      `Expected PostgreSQL error code "${expectedCode}", but received code "${String(actualCode)}" (${String(actualMessage)}).`,
+    );
+  }
+}
+
+/** Fictitious non-sandbox organization used by RBAC tests (the seeded orgs are sandbox/single-owner). */
+export const COBALT_ORG = {
+  id: "22222222-2222-4222-8222-222222222204",
+  slug: "cobalt-ridge-partners",
+} as const;
+
+/**
+ * Seeds a NON-sandbox "Cobalt Ridge Partners" workspace:
+ * Priya (owner), Marcus (admin), Henrik (deal_lead), Claire (external_lp).
+ * The sandbox demo user (Elena) is deliberately NOT a member.
+ */
+export async function seedCobaltRidgeOrg(
+  harness: PGliteSupabaseHarness,
+): Promise<void> {
+  await harness.queryAsAdmin(
+    `INSERT INTO public.organizations (id, name, slug, base_currency, is_sandbox, created_by)
+     VALUES ($1, 'Cobalt Ridge Partners', $2, 'USD', false, $3)`,
+    [COBALT_ORG.id, COBALT_ORG.slug, SEED_USERS.priya.id],
+  );
+  await harness.queryAsAdmin(
+    `INSERT INTO public.organization_members (organization_id, user_id, email, role, status, display_name, invited_by)
+     VALUES
+       ($1, $2, $6, 'owner', 'active', 'Priya Nair', $2),
+       ($1, $3, $7, 'admin', 'active', 'Marcus Thorne', $2),
+       ($1, $4, $8, 'deal_lead', 'active', 'Henrik Lindqvist', $2),
+       ($1, $5, $9, 'external_lp', 'active', 'Claire Beaumont', $2)`,
+    [
+      COBALT_ORG.id,
+      SEED_USERS.priya.id,
+      SEED_USERS.marcus.id,
+      SEED_USERS.henrik.id,
+      SEED_USERS.claire.id,
+      SEED_USERS.priya.email,
+      SEED_USERS.marcus.email,
+      SEED_USERS.henrik.email,
+      SEED_USERS.claire.email,
+    ],
+  );
+}
+
+/** Resolves true when the statement was blocked (42501 error or zero affected/returned rows). */
+export async function isBlocked(operation: Promise<Results<unknown>>): Promise<boolean> {
+  try {
+    const result = await operation;
+    return result.rows.length === 0 && (result.affectedRows ?? 0) === 0;
+  } catch (err) {
+    const code = (err as { code?: unknown }).code;
+    return code === "42501";
+  }
+}
+
+export interface SyntheticAuthUserOptions {
+  id: string;
+  email: string;
+  /** Defaults to a confirmed account (`email_confirmed_at = now()`). */
+  confirmed?: boolean;
+  deleted?: boolean;
+  anonymous?: boolean;
+  sso?: boolean;
+  banned?: boolean;
+  fullName?: string;
+  sandboxDemo?: boolean;
+}
+
+/** Inserts a fictitious `auth.users` row (admin context) with explicit eligibility flags. */
+export async function createSyntheticAuthUser(
+  harness: PGliteSupabaseHarness,
+  options: SyntheticAuthUserOptions,
+): Promise<void> {
+  const confirmed = options.confirmed ?? true;
+  await harness.queryAsAdmin(
+    `INSERT INTO auth.users (
+       id, email, email_confirmed_at, deleted_at, is_anonymous, is_sso_user, banned_until,
+       raw_app_meta_data, raw_user_meta_data
+     ) VALUES (
+       $1, $2,
+       CASE WHEN $3::boolean THEN now() ELSE NULL END,
+       CASE WHEN $4::boolean THEN now() ELSE NULL END,
+       $5::boolean,
+       $6::boolean,
+       CASE WHEN $7::boolean THEN now() + interval '1 day' ELSE NULL END,
+       $8::jsonb,
+       $9::jsonb
+     )`,
+    [
+      options.id,
+      options.email,
+      confirmed,
+      options.deleted ?? false,
+      options.anonymous ?? false,
+      options.sso ?? false,
+      options.banned ?? false,
+      JSON.stringify(options.sandboxDemo ? { is_sandbox_demo: true } : {}),
+      JSON.stringify({
+        full_name: options.fullName ?? "Synthetic Invitee",
+        is_sandbox_demo: false,
+      }),
+    ],
+  );
+}

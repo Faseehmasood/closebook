@@ -1,7 +1,7 @@
 # Closebook — Frontend & App Router Guide (`docs/FRONTEND.md`)
 
 > **Primary Owner:** `ui-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 1 Complete — Light-mode institutional design tokens, base `shadcn/ui` primitives, RSC layout shell, readiness/preview landing view, geometry-matched `loading.tsx`, and `"use client"` `error.tsx` active.
+> **Current State:** Cycle 2 Complete (uncommitted) — Cycle 1 shell plus login/signup, org onboarding, workspace layout (sidebar, topbar, org switcher), members & invitations settings page, audit log table; every new route segment has `loading.tsx` and `error.tsx`.
 
 ---
 
@@ -19,6 +19,22 @@
 | `src/components/layout/institutional-footer.tsx` | **Server Component** | Trust invariants summary & synthetic-entity compliance notice (zero dynamic `new Date()` calls). |
 | `src/components/ui/utils.ts` | Pure Utility | `cn(...inputs)` (`clsx` + `tailwind-merge`), mapped via `components.json` (`@/components/ui/utils`) to keep ownership cleanly inside `ui-builder`. |
 | `src/components/ui/{button,card,badge,skeleton,separator}.tsx` | Primitives | Accessible `shadcn/ui` primitives (`CardTitle` supports semantic `as="h2" \| "h3"`, `Badge` includes `verified` emerald & `pending` amber variants). |
+
+### 1.1 Cycle 2 Additions
+
+| Route / File | Boundary | Purpose |
+| :--- | :--- | :--- |
+| `/login`, `/signup` (`src/app/{login,signup}`) + `src/components/auth/*-form-card.tsx` | Server page + client form leaf | Calls `signInWithPasswordAction` / `signUpAction` / `signInSandboxAction`; accessible field errors. |
+| `/app`, `/app/onboarding` | Server pages (+ client form `onboarding-workspace-form.tsx`) | Org picker redirect and first-workspace creation (`createOrganizationAction`). Shows incoming invitations via `pending-invitations-panel.tsx`. |
+| `/app/[orgSlug]` (`layout`, `page`, `not-found`) | Server | Workspace shell (`workspace-sidebar`, `workspace-topbar`, `org-switcher`, `role-badge`), overview with audit log (`audit-log-table`). |
+| `/app/[orgSlug]/settings/members` | Server page | Loads members and (when `canManageMembers`) pending invitations in one `Promise.all`; renders `add-member-form`, `org-pending-invitations-table` (server) with `revoke-invitation-button` (client leaf, calls `revokeOrganizationInvitationAction`), and `member-directory-table` with `member-row-actions`. Invite success copy is the server's uniform message and never hints whether an account exists. |
+| `src/components/ui/{input,label,select,table}.tsx`, `layout/public-chrome-frame.tsx` | Primitives / layout | New shadcn primitives; hides public header/footer inside `/app`. |
+
+**Retry 2 UI changes:** pending-invitations table shows "Expires (UTC)" and an "Expired" badge from the server-computed `isExpired` (no clock reads in render), keeps Revoke on expired rows, takes `callerRole` and shows "Owner invite, only a GP Owner can revoke" to admins instead of a Revoke button on owner-role invites; invitee panel shows "Expires <date>"; add-member copy says invitations expire after 14 days; placeholder email is `associate@kestrelheritage.example`.
+
+**Final cleanup UI:** the pending-invitations table now reads the database-computed `status`: `Expired` (destructive badge, takes priority) when the date has passed, `Inactive` (amber badge with accessible explanation) when unexpired but the inviter lost authority, nothing extra when `active`; Revoke stays available on both. The audit log labels `member.invitation_superseded` as "Invitation Replaced".
+
+**Known UI gaps:** `member.invitation_revoked` has no audit label; the pending table caps at 200 rows with no truncation notice (`docs/BACKEND.md` §7); `member-directory-table` keeps `invited` status labels only to satisfy `Record<OrgMemberStatus, ...>` typing; no Playwright E2E yet (Cycle 8).
 
 ---
 

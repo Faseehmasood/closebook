@@ -1,0 +1,28 @@
+# Closebook local Supabase configuration (used by `supabase start` / `supabase db reset`).
+#
+# SECURITY: invitation acceptance (public.accept_organization_invite) trusts
+# auth.users.email_confirmed_at as proof of inbox ownership. That is only true
+# while email confirmation is enforced, so it is pinned below. The HOSTED
+# project is NOT configured by this file: set the same values in
+# Dashboard > Authentication > Providers > Email (see docs/BACKEND.md section 8).
+#
+# Only the settings Closebook depends on are pinned here; all other keys use
+# Supabase CLI defaults.
+
+project_id = "closebook"
+
+[auth]
+enabled = true
+# Keep this host identical to NEXT_PUBLIC_APP_URL (.env.example uses localhost):
+# GoTrue matches redirect URLs by exact string, and PKCE cookies are host-bound.
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["http://localhost:3000/api/auth/callback"]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+# Required for invitation security: a new account is NOT confirmed (and gets no
+# session) until the user clicks the emailed link.
+enable_confirmations = true
+# An email change must be confirmed from both the old and the new address.
+double_confirm_changes = true

@@ -351,6 +351,7 @@ describe("Server environment contract (env.server.ts)", () => {
       NODE_ENV: "development",
       SUPABASE_SERVICE_ROLE_KEY: undefined,
       GEMINI_API_KEY: undefined,
+      AUTH_REQUIRE_EMAIL_CONFIRMATION: true,
     });
   });
 

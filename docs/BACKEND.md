@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 1 Complete — `@supabase/ssr` 3-client pipeline, `server-only` boundaries, Zod env/common contracts, and `34` Vitest unit tests active. SQL migrations begin in Cycle 2.
+> **Current State:** Cycle 2 Complete (uncommitted) — one migration (`supabase/migrations/20261203000001_init_multitenant_auth_rbac.sql`) plus `supabase/seed.sql` and `supabase/config.toml`, auth + organization Server Actions/services/Zod schemas, `136` Vitest tests in `16` files (PGlite RLS suites included). Security audit verdict: PASS after Retry 2/2 and a final scoped cleanup (LOW items open, §7; real-Supabase checks pending, §7-8).
 
 ---
 
@@ -24,13 +24,20 @@
 - `src/lib/supabase/server.ts` *(Guarded by `import "server-only"` on line 1)*: `createServerSupabaseClient()` using `await cookies()` + safe `try / catch` inside `setAll` for read-only RSC renders vs cookie-writing Server Actions.
 - `src/lib/supabase/middleware.ts` (+ `src/middleware.ts` delegator): `updateSession(request)` checks `getPublicEnvStatus()` (passing through gracefully when unconfigured), invokes `await supabase.auth.getUser()` (never `getSession()`), syncs refreshed cookies onto both `request.cookies` and `NextResponse`, and passes unauthenticated traffic through until Cycle 2 auth routes arrive.
 
+### 1.3 Auth, Organizations & Invitations (Cycle 2)
+- **Server Actions (`src/actions/auth.ts`):** `signInWithPasswordAction`, `signUpAction` (hard-codes `is_sandbox_demo: false`; if a session is returned immediately it signs out globally, falling back to a local sign-out on a returned error or a throw, and returns the generic `EMAIL_CONFIRMATION_REQUIRED`), `signInSandboxAction` (env-driven shared demo login), `signOutAction`. Redirect targets pass through `sanitizeInternalRedirectPath` (also used by `src/app/api/auth/callback/route.ts` and middleware).
+- **Server Actions (`src/actions/organizations.ts`):** `createOrganizationAction`, `updateOrganizationAction`, `addOrganizationMemberAction` (creates an invitation), `acceptOrganizationInviteAction`, `revokeOrganizationInvitationAction`, `updateOrganizationMemberRoleAction`, `removeOrganizationMemberAction`. All use the cookie-bound client, Zod `safeParse` first, `ActionResult<T>`; RLS + triggers stay the authority.
+- **Services:** `src/lib/services/auth.ts`, `src/lib/services/organizations.ts` (every reader goes through the `React.cache()`-wrapped `getVerifiedRequestAuth()` in `src/lib/services/request-auth.ts`, the only service-layer `getUser()` call).
+- **RPCs (all `SECURITY DEFINER`, `SET search_path = ''`, EXECUTE only to `authenticated`):** `create_organization_with_owner`, `add_organization_member_by_email` (never reads `auth.users`, identical response for any email; replacing a stale invitation writes exactly one `member.invitation_superseded` audit row with old id, role, inviter, expiry and reason), `list_my_pending_invitations`, `list_org_invitations` (owner/admin only; returns `is_expired` and `is_acceptable` from the shared predicate; the DTO `status` is `expired` > `inactive` > `active`), `accept_organization_invite`, `revoke_organization_invitation`. Helper `private.invitee_profile()` enforces confirmed / not deleted / not anonymous / not SSO / not banned.
+- **Seed (`supabase/seed.sql`):** local-only, all fictitious `.example` entities, one shared bcrypt hash of a documented DEV-ONLY password (see file header). NEVER run against a hosted project.
+
 ---
 
 ## 2. Schema Registry (Updated Per Cycle)
 
-*Zero SQL migrations in Cycle 1 by explicit scope split. Planned domain progression across Cycles 2–8:*
+*Planned domain progression across Cycles 2–8:*
 
-1. **Identity & Multi-Tenancy (Cycle 2):** `organizations`, `organization_members`, `audit_logs`
+1. **Identity & Multi-Tenancy (Cycle 2, done):** `organizations`, `organization_members`, `organization_invitations`, `audit_logs`. One migration, RLS enabled in the creating migration. Dropped redundant indexes are covered by leading columns of `UNIQUE(organization_id, user_id)`, `idx_organization_members_user_status_org`, `idx_audit_logs_org_created_at_desc`, and `UNIQUE(organization_id, email)`.
 2. **Funds & LP CRM (Cycle 3):** `funds`, `lp_institutions`, `lp_contacts`
 3. **Pipeline & Commitments (Cycle 4):** `deals`, `deal_commitments`, `deal_stage_events`
 4. **Virtual Data Room (Cycle 5):** `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs` + Private Storage bucket `vdr-documents`
@@ -65,12 +72,12 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 
 ## 4. Living RLS Policy Matrix
 
-*No database tables created yet in Cycle 1. Populate starting in Cycle 2:*
-
 | Table / Bucket | Tenant Key | `SELECT` | `INSERT` | `UPDATE` | `DELETE` | Trigger / Extra Guard | Cycle |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| *(Template)* `organizations` | `id` | Active member (`(SELECT auth.uid())`) | Authenticated onboarding RPC | `owner`, `admin` | `owner` only | Slug & audit immutability trigger | Cycle 2 |
-| *(Template)* `organization_members` | `organization_id` | Active member of same org | `owner`, `admin` | `owner`, `admin` | `owner`, `admin` | `BEFORE UPDATE` blocks self-role escalation & `organization_id` change | Cycle 2 |
+| `organizations` | `id` | Active member | None directly (`create_organization_with_owner` RPC) | `owner`, `admin` (name, currency) | `owner` only | `BEFORE UPDATE/DELETE` immutability (slug, creator, sandbox flag), sandbox lock, audit `AFTER` triggers | 2 |
+| `organization_members` | `organization_id` | Active members of same org (RBAC policy) | None directly (definer RPCs only) | `owner`, `admin` on role/status; self may edit own `display_name` | `owner`, `admin` | `BEFORE UPDATE` blocks self-escalation, admin touching owners, `organization_id`/`user_id`/`email` change, `status = 'invited'` (CHECK); last-active-owner protection takes `FOR UPDATE` on the org row first | 2 |
+| `organization_invitations` | `organization_id` | `owner`, `admin` of that org only | None (RPC only) | None (trigger always raises `42501`) | None directly (revoke / accept RPCs) | `UNIQUE(organization_id, email)`, email CHECK equals `lower(btrim(email))`, `expires_at` default now()+14 days; acceptable only while inviter is still an active owner/admin allowed to grant the role | 2 |
+| `audit_logs` | `organization_id` | Internal team of that org | None directly (written by triggers/RPCs) | Never (trigger) | Never while org exists (trigger) | Immutable; deleted only by org cascade | 2 |
 
 ---
 
@@ -87,4 +94,52 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 - [x] `import "server-only"` guards server-only Supabase & env modules; `.gitignore` blocks `.env*` (`!.env.example`).
 - [x] `publicEnvSchema` enforces `http:`/`https:` URLs and blocks `sb_secret_*` / `service_role` JWTs.
 - [x] `centsSchema` rejects IEEE-754 `-0`/floats; `formatInstitutionalUtcDate` rejects timezone-less date-time strings.
-- [ ] *(Cycle 2+)* Every table has `organization_id`, indexes, `ENABLE ROW LEVEL SECURITY`, `(SELECT auth.uid())`, `BEFORE UPDATE` triggers, and cross-tenant Vitest RLS tests.
+- [x] *(Cycle 2)* Every Cycle 2 table has `organization_id`, indexes, `ENABLE ROW LEVEL SECURITY`, `(SELECT auth.uid())`, `BEFORE UPDATE` triggers, and cross-tenant PGlite RLS tests.
+- [ ] *(Cycle 3+)* Repeat for every new tenant table.
+
+---
+
+## 7. Final Cycle 2 Status, Open Follow-Ups & Intentional Trade-Offs
+
+**Final results (Retry 2/2 + scoped final cleanup):** `npx tsc --noEmit` exit 0; `npm run lint` exit 0; `npm run build` exit 0; `npm test`: 16 files / 136 tests pass, but the first run on the final tree crashed with the known Vitest `Channel closed` worker error (`ERR_IPC_CHANNEL_CLOSED`, exit 1) and two reruns passed. Vitest settings were intentionally left unchanged. `security-qa-reviewer` verdicts: Retry 2 **PASS** (4 LOW); scoped review of the final cleanup diff **PASS** (0 CRITICAL / HIGH / MEDIUM, 5 new LOW). Nothing is committed, pushed or applied to any hosted database.
+
+**Resolved this cycle:** H-1 (invite accept requires confirmed, live, non-anonymous, non-SSO, non-banned, matching-email caller), M-1 (`organization_invitations`, uniform invite response, no `auth.users` read at invite time), M-2 (org-row `FOR UPDATE` before last-owner count), M-3 (all demo memberships in `is_sandbox` orgs), M-B (`expires_at` 14 days plus shared predicate `private.invitation_is_acceptable`: not expired AND inviter still an active owner/admin allowed to grant that role; re-invite deletes only rows the predicate rejects), L-B (authority re-read after the lock), L-3, L-4 (single `getVerifiedRequestAuth()` in `src/lib/services/request-auth.ts`; service-layer `getUser()` call sites 7 -> 1, members page 4 -> 1, middleware still makes its own), L-E, L-F, L-G. M-A is mitigated, not closed: see §8.
+
+**Closed in the final cleanup:** signup guard now handles both a returned error and a thrown error from global sign-out (local fallback; mocked tests prove the control flow only); stale-invitation replacement is audited (`member.invitation_superseded`); owner/admin listing uses the DB predicate with Expired vs Inactive status; `supabase/config.toml` allow-list statically matches the callback URL (see §8).
+
+**Open LOW findings (record for later; no further cleanup cycle opened):**
+1. Re-invite as a lower role lets an admin delete a stale owner-role invitation that revoke forbids (migration stale-row DELETE vs revoke rule). Fix: add `AND NOT (v_actor_role = 'admin' AND oi.role = 'owner')` to the DELETE and test it.
+2. `list_org_invitations` has `LIMIT 200` with no tie-breaker and no truncation notice. Fix: `ORDER BY created_at DESC, id DESC`, fetch 201 or return a count, show a "showing first 200" notice.
+3. Rows failing Zod in `listPendingInvitationsForOrg` are dropped silently. Fix: log counts and issue paths (no PII), optionally surface a hidden count.
+4. Some new tests could pass hollowly or depend on file order: sandbox parity test accepts two empty results; "unknown org id" is untested (only NULL); tests (f)/(h) share fixture ids and rely on sequential order.
+5. Gate in `list_org_invitations` is not wrapped as `(SELECT private.current_user_org_role(...))` (correct, but may evaluate per row and runs after the row read).
+6. `AUTH_REQUIRE_EMAIL_CONFIRMATION=false` is still allowed in production.
+7. `member.invitation_revoked` has no UI label in `AUDIT_ACTION_LABELS`.
+8. Email addresses are stored in immutable audit metadata (`member.invited`, `member.invitation_revoked`, `member.invitation_superseded`) and `deal_lead` can read audit logs: decide a data-minimisation policy later.
+9. Vitest `Channel closed` worker crashes recur when the seven PGlite WASM suites run in parallel (likely memory pressure on Windows; consider `poolOptions.forks.maxForks: 2`). The L-B tests run on one connection and would also pass with the old lock order.
+10. Ownership of `supabase/config.toml` is not assigned in AGENTS.md (currently Orchestrator).
+
+**Original MEDIUM-count discrepancy: UNRESOLVED.** The first audit said "four MEDIUM" but detailed three (M-1..M-3); its raw output was lost (0-byte file). M-B (found by the second audit) is the likeliest candidate for the missing one, but this is a guess.
+
+**Intentional trade-offs (documented skips):** L-1 audit rows lose actor / cascade-delete with the org; L-2 `service_role` cannot update orgs/members (recovery needs `postgres`); L-5 hygiene (no invite decline, no member self-leave, `.env.example` persona name mismatch); the ~250-330 line migration cleanup; L-A `FOR UPDATE` kept (blocks FK inserts while held; `FOR NO KEY UPDATE` is gentler) and org-delete vs owner-demotion can deadlock (Postgres aborts one side with `40P01`, safe to retry); L-D no throttle on org/invite creation.
+
+**Accepted risk:** the shared sandbox user can call Supabase Auth `updateUser` (password/email) from the browser with her own session; app code cannot block it. Her `is_sandbox_demo` flag lives in `raw_app_meta_data` and keeps blocking invite accept and org creation.
+
+**Migration deployment state (checked 2026-12-06):** the four tables return `PGRST205` through the hosted project's PostgREST, and `supabase/` has no git history, so this migration was never committed and is not applied to the hosted project (limits: this only shows the exposed API schema, not the migration history table or other machines' local databases; Docker/psql are absent here). Therefore in-place edits are acceptable and NO corrective migration was written. **From the first commit onward, every schema change must be a new forward migration.** First deployment will apply this single migration with all changes at once.
+
+**Pending real-Supabase verification (none of these ran):** (1) `supabase start` / CLI parse of `supabase/config.toml` (CLI 2.108.0 installed, Docker absent); (2) two-connection last-owner race, demote/remove race under the reordered lock, delete-vs-demote deadlock `40P01`, and accept racing an inviter demotion; (3) `supabase db reset` then real GoTrue `signInWithPassword` with the seed hash and the seed's `auth.identities` insert; (4) real `auth.users` columns `deleted_at`, `is_anonymous`, `is_sso_user`, `banned_until`; (5) Supabase's real default privileges vs the harness emulation; (6) real auth-js sign-out failure behaviour (open LOW 1) and the local email-confirm redirect flow end to end; (7) "Confirm email" ON in every environment (see §8). (8) with Confirm email OFF and the guard on, sign up and confirm the `sb-*` cookies are cleared and `/app` redirects to login; (9) block `/auth/v1/logout` in DevTools to simulate a global sign-out failure and confirm cookies are still cleared; (10) real PostgREST `rpc('list_org_invitations')` row shape and `timestamptz` string format vs the Zod regex, real `auth.uid()` inside the definer function, and `DELETE ... RETURNING ... INTO` / `to_char` on real Postgres; (11) two concurrent replacements of the same stale invitation produce exactly one superseded row; (12) more than 200 invitations: stable ordering and UI cap.
+
+---
+
+## 8. Auth Configuration Checklist (required for invitation security)
+
+`accept_organization_invite` treats `auth.users.email_confirmed_at` as proof of inbox ownership. With "Confirm email" OFF (auto-confirm) that proof is worthless, so every environment MUST have:
+
+| Setting | Required | Local (`supabase/config.toml`) | Hosted dashboard (Authentication > Providers > Email) |
+| :--- | :--- | :--- | :--- |
+| Confirm email (`enable_confirmations`) | ON | Pinned `true` in the repo; NOT verified by running the CLI | Observed `mailer_autoconfirm: false` (auto-confirm off, so confirmation is required) via the public `/auth/v1/settings` endpoint on 2026-12-06. Left unchanged. Re-check before each release. |
+| Secure email change (`double_confirm_changes`) | ON | Pinned `true`; not verified by running | NOT observable with the anon key: unverified. Check manually. |
+| Redirect URLs / Site URL | Same host as `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` (+ `/api/auth/callback`). **Static check:** `new URL('/api/auth/callback', NEXT_PUBLIC_APP_URL from .env.example)` equals the allow-list entry exactly. **Not verified live:** `signUpAction` appends `?next=...` to `emailRedirectTo`, and whether GoTrue's allow-list match ignores the query string or needs a wildcard was not tested; a live email-confirmation run is required. | Add the production URL and callback: unverified. |
+| App guard | `AUTH_REQUIRE_EMAIL_CONFIRMATION` default `true` | n/a | Defence-in-depth only (see §7 open LOW 1). |
+
+Other environments (staging, preview, teammates' local setups) are unverified. Never run `supabase/seed.sql` against a hosted project: it creates users with a documented dev-only password.

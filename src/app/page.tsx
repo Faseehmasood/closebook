@@ -1,6 +1,8 @@
 import * as React from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowRight,
   Bot,
   Building2,
   CheckCircle2,
@@ -8,9 +10,11 @@ import {
   Cookie,
   Database,
   ShieldCheck,
+  Sparkles,
 } from "lucide-react";
 
 import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -25,6 +29,7 @@ import {
   formatInstitutionalUtcDate,
 } from "@/lib/schemas/common";
 import { getPublicEnvStatus } from "@/lib/schemas/env";
+import { getCurrentAuthUser } from "@/lib/services/auth";
 
 interface SyntheticLpRow {
   id: string;
@@ -90,17 +95,18 @@ const SYNTHETIC_LP_PIPELINE: readonly SyntheticLpRow[] = [
   },
 ];
 
-export default function HomePage(): React.JSX.Element {
+export default async function HomePage(): Promise<React.JSX.Element> {
   const envStatus = getPublicEnvStatus();
+  const currentUser = await getCurrentAuthUser();
 
   return (
     <div className="mx-auto max-w-7xl space-y-10 px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
       {/* Hero & Workspace Posture Section */}
       <section aria-labelledby="hero-heading" className="space-y-6">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Badge variant="default">Cycle 1 Foundation</Badge>
+          <Badge variant="default">Cycle 2 Active</Badge>
           <Badge variant="outline" className="text-muted-foreground">
-            Cycle 2 adds Multi-Tenant Auth, Organizations &amp; PostgreSQL RLS
+            Multi-Tenant Auth, Organizations, RBAC &amp; PostgreSQL RLS
           </Badge>
         </div>
 
@@ -117,6 +123,52 @@ export default function HomePage(): React.JSX.Element {
             watermarked Virtual Data Rooms, and human-in-the-loop AI deal
             intelligence on a database-isolated multi-tenant foundation.
           </p>
+        </div>
+
+        {/* Primary Workspace & Sandbox CTAs */}
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          {currentUser ? (
+            <>
+              <Link
+                href="/app"
+                className={buttonVariants({ variant: "default", size: "lg" })}
+              >
+                <span>Open Institutional Workspace</span>
+                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+              {!currentUser.isSandboxDemo ? (
+                <Link
+                  href="/app/onboarding"
+                  className={buttonVariants({ variant: "outline", size: "lg" })}
+                >
+                  <span>Create New Workspace</span>
+                </Link>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className={buttonVariants({ variant: "default", size: "lg" })}
+              >
+                <Sparkles aria-hidden="true" className="h-4 w-4" />
+                <span>Explore 1-Click Sandbox Demo</span>
+              </Link>
+              <Link
+                href="/signup"
+                className={buttonVariants({ variant: "outline", size: "lg" })}
+              >
+                <span>Create GP Workspace</span>
+                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/login"
+                className={buttonVariants({ variant: "ghost", size: "default" })}
+              >
+                Sign In with Credentials
+              </Link>
+            </>
+          )}
         </div>
 
         {!envStatus.configured ? (
@@ -201,7 +253,7 @@ export default function HomePage(): React.JSX.Element {
           </h2>
           <p className="text-sm text-muted-foreground">
             Production invariants enforced across schemas, SSR boundaries, and
-            upcoming tenant tables.
+            PostgreSQL tenant tables.
           </p>
         </div>
 
@@ -216,7 +268,7 @@ export default function HomePage(): React.JSX.Element {
                 >
                   <Database className="h-4 w-4" />
                 </span>
-                <Badge variant="secondary">Cycle 2 Ready</Badge>
+                <Badge variant="verified">Enforced</Badge>
               </div>
               <CardTitle>Multi-Tenant RLS Posture</CardTitle>
             </CardHeader>
@@ -515,9 +567,12 @@ export default function HomePage(): React.JSX.Element {
                 All currency amounts are stored as exact integer cents and
                 formatted deterministically in UTC.
               </span>
-              <span className="font-medium text-foreground">
-                Live tenant workspaces &amp; RBAC onboarding unlock in Cycle 2
-              </span>
+              <Link
+                href="/login"
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Launch 1-Click Sandbox Workspace →
+              </Link>
             </div>
           </CardContent>
         </Card>

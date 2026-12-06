@@ -31,6 +31,10 @@ export default function RootLoading(): React.JSX.Element {
           <Skeleton className="h-5 w-full max-w-xl" />
           <Skeleton className="h-5 w-4/5 max-w-lg" />
         </div>
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <Skeleton className="h-10 w-64 rounded-md" />
+          <Skeleton className="h-10 w-48 rounded-md" />
+        </div>
         <Skeleton className="h-14 w-full rounded-lg" />
       </section>
 
