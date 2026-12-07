@@ -13,6 +13,14 @@ This constitution governs all architecture, code generation, security reviews, a
   3. Secure Virtual Data Rooms (VDR) backed by private storage, granular folder/document permissions, signed short-lived URLs, watermarking metadata, and immutable access audit logs.
   4. AI-native Email & Meeting Intelligence that ingests synced communications and extracts structured LP sentiment, objections, indicated commitments, and follow-up actions under strict human-in-the-loop review.
   5. Investor Roadshows, meeting scheduling briefs, and LP update workflows.
+- **Role Mapping (product name -> database `org_member_role`):** The database has exactly four roles; do not add roles without an approved blueprint.
+
+  | Product role | DB role | CRM access (Cycle 3) |
+  | :--- | :--- | :--- |
+  | GP Owner / GP Admins | `owner`, `admin` | Manage funds, LP institutions and contacts, including archive/unarchive |
+  | Deal Partners, IR Associates (UI label "Deal Lead") | `deal_lead` | Funds read-only; create and edit LP institutions and contacts (no archive, no delete) |
+  | Read-Only Analysts | *not implemented* | None |
+  | External LP | `external_lp` | None (LP-facing access is a later cycle) |
 - **Synthetic Data Mandate:** Every seed script, test fixture, preview state, and E2E scenario MUST use **purely fictitious institutional entities** (e.g., *Redwood Crest Capital*, *Borealis University Endowment*, *Solstice Municipal Pension*, *Kestrel Heritage Office*). Never use real firms, real LP contacts, or real PII.
 
 ---

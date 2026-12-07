@@ -79,3 +79,28 @@
 - Gates: tsc 0, lint 0, build 0, `136` tests / `16` files (first run on the final tree hit the known Vitest `Channel closed` worker crash; two reruns passed). Final audits: Retry 2 PASS, scoped final cleanup PASS (LOW items recorded in `docs/BACKEND.md` §7). Retries used: 2/2 plus one scoped cleanup. Not committed.
 - Final-cleanup lessons: a `try/catch` around an SDK call misses `{ error }` results; every destructive branch (re-invite delete) must repeat the role rule of its canonical action (revoke); silent truncation (`LIMIT 200`) and silent Zod row-dropping are integrity risks in an admin screen; a parity test must assert the rows are non-empty.
 - Still unresolved: the first audit's "four MEDIUM" vs three detailed (raw output lost). Real-Supabase checks pending (two-connection races, GoTrue login with seed, CLI parse of `config.toml`, hosted Auth settings); see `docs/BACKEND.md` §7-8.
+
+---
+
+## Cycle 3 — Funds & Institutional LP CRM
+
+### 1. Key Trade-Offs (Option A vs Option B)
+- **Direct writes + RLS + column grants (A) vs definer RPCs (B).** Chose A: the rules are row-local. Cost: Zod is only a UX layer, so every invariant must also be a CHECK or trigger.
+- **Set-returning org helper (A) vs per-row role function (B).** Chose A so the membership lookup need not repeat per row (plan shape still to be confirmed with `EXPLAIN`).
+- **Generated `check_size_*_eff` columns (A) vs `.or()` filter strings (B).** Chose A: NULL bounds become plain `<=`/`>=` and no user text enters filter grammar.
+- **Archive (A) vs delete (B)** for funds and institutions: chose A so later deal history cannot lose its parent.
+
+### 2. Reviewer Lessons — Mistakes Caught & Why They Matter
+1. **Definer trigger ran before authorization (`HIGH`, pre-code):** BEFORE triggers fire before RLS `WITH CHECK` and FK checks, so a definer trigger could touch or lock another tenant's rows before the rollback.
+2. **"No user id means trusted" (`HIGH`, pre-code):** a service key has no `auth.uid()`. Trust is now decided by session role, not by missing claims.
+3. **A unique index can be an oracle:** a one-primary index without `organization_id` answered `23505` vs `23503` and revealed another tenant's data, because unique indexes are checked before FKs.
+4. **Row triggers cannot judge a whole statement:** bulk "make primary" depended on row order; a statement-level trigger rejects it.
+5. **`NULL NOT IN (...)` does not raise** in PL/pgSQL; use `COALESCE(..., false) IS NOT TRUE`.
+
+### 3. End-to-End Flow Trace (Create Fund)
+Owner submits the fund form -> `createFundAction` -> `createFundSchema.safeParse` (money string to cents) -> `requireCrmSession` -> cookie-bound insert into `funds` -> `trg_10_guard` sets actor fields and checks sandbox -> RLS `WITH CHECK` (owner/admin, non-sandbox org) -> constraints -> audit trigger writes `fund.created` -> row validated into `FundDTO` -> `revalidateCrm("funds")` refreshes the page.
+
+### 4. Interview Questions & Model Answers
+1. **Why is `lp_contacts` linked by `(organization_id, lp_institution_id)`?** FK checks bypass RLS, so a single-column FK would let one tenant link to another's institution. The composite key makes a foreign ID and a random ID fail the same way.
+2. **Why does `updateFundAction` filter on `row_version` instead of `updated_at`?** JavaScript dates keep milliseconds and Postgres microseconds, so a round-tripped timestamp would not match. An integer detects stale writes exactly; zero rows are then explained as stale, forbidden or missing.
+3. **Why do `deal_lead` archive limits live in a trigger and not the UI?** PostgREST exposes the table directly and `deal_lead` holds UPDATE on it, so only the database can stop them changing `archived_at`.

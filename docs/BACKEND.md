@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 2 Complete (uncommitted) — one migration (`supabase/migrations/20261203000001_init_multitenant_auth_rbac.sql`) plus `supabase/seed.sql` and `supabase/config.toml`, auth + organization Server Actions/services/Zod schemas, `136` Vitest tests in `16` files (PGlite RLS suites included). Security audit verdict: PASS after Retry 2/2 and a final scoped cleanup (LOW items open, §7; real-Supabase checks pending, §7-8).
+> **Current State:** Cycle 3 implemented locally (uncommitted, not applied to any hosted database) — second migration `supabase/migrations/20261208000001_funds_lp_crm.sql`, CRM schemas/services/actions, `188` Vitest tests in `20` files. Security audit: PASS; its 4 LOW items are fixed (§9.3). Cycle 2 is committed; its follow-ups are in §7.
 
 ---
 
@@ -38,7 +38,7 @@
 *Planned domain progression across Cycles 2–8:*
 
 1. **Identity & Multi-Tenancy (Cycle 2, done):** `organizations`, `organization_members`, `organization_invitations`, `audit_logs`. One migration, RLS enabled in the creating migration. Dropped redundant indexes are covered by leading columns of `UNIQUE(organization_id, user_id)`, `idx_organization_members_user_status_org`, `idx_audit_logs_org_created_at_desc`, and `UNIQUE(organization_id, email)`.
-2. **Funds & LP CRM (Cycle 3):** `funds`, `lp_institutions`, `lp_contacts`
+2. **Funds & LP CRM (Cycle 3, done locally):** `funds`, `lp_institutions`, `lp_contacts` (§9)
 3. **Pipeline & Commitments (Cycle 4):** `deals`, `deal_commitments`, `deal_stage_events`
 4. **Virtual Data Room (Cycle 5):** `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs` + Private Storage bucket `vdr-documents`
 5. **Communications & Sync (Cycle 6):** `webhook_events`, `communications`, `communication_participants`
@@ -78,6 +78,9 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 | `organization_members` | `organization_id` | Active members of same org (RBAC policy) | None directly (definer RPCs only) | `owner`, `admin` on role/status; self may edit own `display_name` | `owner`, `admin` | `BEFORE UPDATE` blocks self-escalation, admin touching owners, `organization_id`/`user_id`/`email` change, `status = 'invited'` (CHECK); last-active-owner protection takes `FOR UPDATE` on the org row first | 2 |
 | `organization_invitations` | `organization_id` | `owner`, `admin` of that org only | None (RPC only) | None (trigger always raises `42501`) | None directly (revoke / accept RPCs) | `UNIQUE(organization_id, email)`, email CHECK equals `lower(btrim(email))`, `expires_at` default now()+14 days; acceptable only while inviter is still an active owner/admin allowed to grant the role | 2 |
 | `audit_logs` | `organization_id` | Internal team of that org | None directly (written by triggers/RPCs) | Never (trigger) | Never while org exists (trigger) | Immutable; deleted only by org cascade | 2 |
+| `funds` | `organization_id` | `owner`, `admin`, `deal_lead` | `owner`, `admin` (non-sandbox) | `owner`, `admin` (non-sandbox) | No grant, no policy | `currency` immutable; archive = `status='archived'` (read-only until restored) | 3 |
+| `lp_institutions` | `organization_id` | `owner`, `admin`, `deal_lead` | same three (non-sandbox) | same three; archive/unarchive `owner`/`admin` only | No grant, no policy | Archived rows read-only; unarchive may rename in the same UPDATE | 3 |
+| `lp_contacts` | `organization_id` | `owner`, `admin`, `deal_lead` | same three (non-sandbox) | same three; archive/unarchive `owner`/`admin` only | `owner`, `admin` | Composite FK; one active primary; unarchive may change email; read-only under an archived institution | 3 |
 
 ---
 
@@ -95,7 +98,8 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 - [x] `publicEnvSchema` enforces `http:`/`https:` URLs and blocks `sb_secret_*` / `service_role` JWTs.
 - [x] `centsSchema` rejects IEEE-754 `-0`/floats; `formatInstitutionalUtcDate` rejects timezone-less date-time strings.
 - [x] *(Cycle 2)* Every Cycle 2 table has `organization_id`, indexes, `ENABLE ROW LEVEL SECURITY`, `(SELECT auth.uid())`, `BEFORE UPDATE` triggers, and cross-tenant PGlite RLS tests.
-- [ ] *(Cycle 3+)* Repeat for every new tenant table.
+- [x] *(Cycle 3)* Done for `funds`, `lp_institutions`, `lp_contacts`.
+- [ ] *(Cycle 4+)* Repeat for every new tenant table.
 
 ---
 
@@ -143,3 +147,50 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 | App guard | `AUTH_REQUIRE_EMAIL_CONFIRMATION` default `true` | n/a | Defence-in-depth only (see §7 open LOW 1). |
 
 Other environments (staging, preview, teammates' local setups) are unverified. Never run `supabase/seed.sql` against a hosted project: it creates users with a documented dev-only password.
+
+---
+
+## 9. Cycle 3 — Funds & LP CRM
+
+### 9.1 Modules
+- Schemas: `src/lib/schemas/crm.ts` (enums, string-to-cents money parser, search escaping, URL query, DTOs).
+- Services: `funds.ts`, `lp-directory.ts`, `crm-mutations.ts` (error mapping), `crm-pagination.ts`.
+- Actions: `src/actions/funds.ts` (create, update; archive is a status change) and `lp-crm.ts` (institution create/update/archive; contact create/update/archive/delete). Optimistic concurrency on `row_version`.
+- Money is `BIGINT` cents, `> 0`, `<= 2^53-1`. LP ticket sizes carry their own currency (bidirectional CHECK); org `base_currency` is never used to compare amounts.
+
+### 9.2 Triggers and rules
+- `trg_10_guard` (definer): authorizes before reading the sandbox flag or locking, immutability, archive rules, server-set actor/timestamps. `trg_20_primary` (invoker) demotes the previous primary within the same org. `trg_30_single_primary_*` rejects one statement naming two primaries (`27000`).
+- Trusted seed session = `session_user` postgres/supabase_admin, no role switch, no JWT claims, no `auth.uid()`.
+- Audit metadata for institutions and contacts holds only IDs and `changed_fields`.
+- **Any future `SECURITY DEFINER` writer to CRM tables must do its own authorization**: the guard's outsider early return trusts the `role` setting. Future FKs to contacts must use `ON DELETE SET NULL (column)`, never plain `SET NULL` on a composite key.
+- Seeding writes audit rows (no actor), which push older seeded entries out of the latest-50 audit view.
+- Deviations accepted by the audit: one-primary index is `(organization_id, lp_institution_id)` (a narrower one leaked a `23505` oracle); extra `trg_30`; `23503` maps to `NOT_FOUND`; unknown unique constraint maps to `CONSTRAINT_VIOLATION`.
+
+### 9.3 LOW findings from the Cycle 3 audit (all fixed; focused review PASS)
+1. The institution detail read returns `null` only when there is no row; a row failing validation throws a generic error.
+2. An `authenticated` caller with no `sub` is treated as an outsider by the insert guards, so on INSERT **only RLS** stops it (every INSERT policy requires a non-null uid; keep it that way).
+3. Seed contacts no longer reuse login users' emails (asserted by a test). An existing local database shows the new names only after a reset.
+4. Tests added for `deal_lead` restore rejection and for `service_role` having no EXECUTE on private CRM functions.
+
+Edit the Cycle 3 migration in place only while it is uncommitted and unapplied; afterwards use a forward migration.
+
+### 9.4 Pending real-Supabase verification (none ran; Docker/psql are absent on the dev machine)
+- Seed runs as a trusted session under `supabase db reset` (otherwise sandbox rows fail with `SANDBOX_LOCKED`); under PostgREST `session_user` is `authenticator` and `role` is `authenticated`; check what Studio SQL editor and cron sessions resolve to.
+- PostgREST: `ilike` backslash escaping, `ov` on enum arrays, `PGRST103` past the last page, FK-hint embed with order/limit, `23505` message format, column grants with returning, bigint/timestamp formats.
+- `normalize(..., NFKC)` in a generated column; real default privileges after `REVOKE` (including `service_role`); definer owner can read memberships.
+- Two connections: concurrent primary switch, institution archive vs contact insert, `40P01`.
+- Browser QA of the three screens; `Referrer-Policy: same-origin` response header.
+
+### 9.5 `EXPLAIN (ANALYZE, BUFFERS)` checklist (local or scratch only, synthetic volume, as `authenticated`, then `ROLLBACK`; no performance has been measured)
+| # | Query | Look for |
+| :--- | :--- | :--- |
+| 1 | Default LP page (`archived_at IS NULL`, order `name_key, id`, limit 25) | Index scan, no full sort |
+| 2 | Exact count for the same filter | Index-only scan after `VACUUM` |
+| 3 | Strategy `&&` filter | Org B-tree vs GIN `BitmapAnd`; note the planner's choice |
+| 4 | Ticket filter (currency, `min_eff <= t <= max_eff`) | Rows removed by filter; add an index only if dominant |
+| 5 | `ILIKE '%term%'`, including 2 letters | Per-org filter cost; decides on `pg_trgm` |
+| 6 | `OFFSET 1975 LIMIT 25` | Cost vs page 1 |
+| 7 | Same list without explicit org filter | Helper evaluated once, not per row |
+| 8 | Contacts of one institution | `idx_lp_contacts_org_institution` |
+| 9 | Contact list embed through PostgREST SQL | No per-contact subplans |
+| 10 | Org delete with CRM data | Succeeds; inspect trigger time and calls |

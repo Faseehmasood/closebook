@@ -1,7 +1,7 @@
 # Closebook — Frontend & App Router Guide (`docs/FRONTEND.md`)
 
 > **Primary Owner:** `ui-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 2 Complete (uncommitted) — Cycle 1 shell plus login/signup, org onboarding, workspace layout (sidebar, topbar, org switcher), members & invitations settings page, audit log table; every new route segment has `loading.tsx` and `error.tsx`.
+> **Current State:** Cycle 3 implemented locally (uncommitted) — Cycle 2 auth/workspace UI plus Funds, LP Directory and LP detail screens (§1.2). Not yet rendered in a browser. Routes live under `src/app/app/[orgSlug]/**` (the `(workspace)` group in §2 was a plan only).
 
 ---
 
@@ -34,7 +34,18 @@
 
 **Final cleanup UI:** the pending-invitations table now reads the database-computed `status`: `Expired` (destructive badge, takes priority) when the date has passed, `Inactive` (amber badge with accessible explanation) when unexpired but the inviter lost authority, nothing extra when `active`; Revoke stays available on both. The audit log labels `member.invitation_superseded` as "Invitation Replaced".
 
-**Known UI gaps:** `member.invitation_revoked` has no audit label; the pending table caps at 200 rows with no truncation notice (`docs/BACKEND.md` §7); `member-directory-table` keeps `invited` status labels only to satisfy `Record<OrgMemberStatus, ...>` typing; no Playwright E2E yet (Cycle 8).
+### 1.2 Cycle 3 Additions
+
+| Route / File | Boundary | Purpose |
+| :--- | :--- | :--- |
+| `/app/[orgSlug]/funds` | Server page + client form/controls | Paginated funds; owner/admin create, edit, archive, restore; `deal_lead` read-only. |
+| `/app/[orgSlug]/lps` | Server page; client `lp-filter-bar` | URL-driven search and mandate filters (applied on button press), 25 per page, results in keyed `Suspense`. |
+| `/app/[orgSlug]/lps/[institutionId]` | Server page + client contact/institution controls | Detail, contacts, archive/unarchive (optional new name/email), contact delete with confirm. |
+| `src/components/crm/**`, `src/hooks/use-crm-action.ts` | Mixed | Forms, tables, notices, skeletons; shared Zod check, pending and error state. |
+
+Controls follow `getCrmCapabilities` (role + sandbox); the database stays the authority. `external_lp` sees an access-restricted state. The detail `not-found` page links to `/app` (it receives no org slug). Audit labels cover all CRM actions and `member.invitation_revoked`.
+
+**Known UI gaps:** the pending table caps at 200 rows with no truncation notice (`docs/BACKEND.md` §7); `member-directory-table` keeps `invited` status labels only to satisfy `Record<OrgMemberStatus, ...>` typing; no Playwright E2E yet (Cycle 8).
 
 ---
 

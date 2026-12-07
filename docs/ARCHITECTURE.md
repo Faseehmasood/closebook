@@ -1,7 +1,7 @@
 # Closebook — System Architecture (`docs/ARCHITECTURE.md`)
 
 > **Living Document Rule:** Keep this file **under 120 lines**. Every agent MUST read this file before scanning directories.
-> **Current State:** Cycle 2 Complete, uncommitted at time of writing (email/password auth, `organizations` / `organization_members` / `organization_invitations` / `audit_logs` with RLS + escalation triggers, consent-based invitations, sandbox demo isolation, org onboarding & members UI; `136` Vitest tests in `16` files; final audits PASS, LOW items open). Real-Supabase checks and the Auth config checklist are in `docs/BACKEND.md` §7-8. Cycle 3 is next.
+> **Current State:** Cycle 3 implemented locally, uncommitted and not applied to any hosted database (`funds`, `lp_institutions`, `lp_contacts` with RLS, guard and audit triggers; Funds, LP Directory and LP detail screens; `188` Vitest tests in `20` files; audit PASS, its 4 LOW items fixed). Cycle 2 is committed. Pending live checks and `EXPLAIN ANALYZE` list: `docs/BACKEND.md` §9; Auth config: §8. Cycle 4 is next.
 
 ## 1. System Overview
 
@@ -21,7 +21,8 @@ flowchart LR
 ### Core Trust & Isolation Invariants
 1. **Database-Enforced Multi-Tenancy:** Every tenant table carries `organization_id`, composite indexes, RLS policies using `(SELECT auth.uid())`, and `BEFORE UPDATE` triggers blocking self-role escalation. Cycle 2 tables: `organizations`, `organization_members`, `organization_invitations`, `audit_logs`; all writes beyond owner/admin edits go through `SECURITY DEFINER` RPCs (`search_path = ''`, EXECUTE revoked from `PUBLIC`/`anon`).
    - **Invitations are consent-based:** pending invites live in `organization_invitations` keyed by normalized email (no `auth.users` lookup at invite time, uniform response, so no account enumeration). `accept_organization_invite` requires a confirmed, live, non-anonymous, non-SSO, non-banned caller whose email matches. Invites expire after 14 days and require the inviter to still be authorized. This is only as strong as Supabase Auth "Confirm email" being ON: pinned for local in `supabase/config.toml` (unverified by CLI), hosted observed ON but must be re-checked (`docs/BACKEND.md` §8).
-   - **Sandbox demo:** the shared demo user may only belong to `is_sandbox = true` orgs, which are locked against member/org/invite mutation.
+   - **Sandbox demo:** the shared demo user may only belong to `is_sandbox = true` orgs, which are locked against member/org/invite and CRM mutation (only a trusted local seed session may write).
+   - **CRM (Cycle 3):** direct writes under RLS + column grants (no RPCs); composite `(organization_id, id)` keys for cross-table links; funds and LP institutions are archive-only; `anon` and `service_role` have no privileges on CRM tables.
 2. **Zero Secret Leakage:** `src/lib/supabase/server.ts` and `src/lib/schemas/env.server.ts` enforce compile-time `import "server-only"`, while `publicEnvSchema` blocks `sb_secret_*` and `service_role` JWTs from `NEXT_PUBLIC_*` vars.
 3. **Strict Validation & Idempotency:** Zod validates every boundary (`http:`/`https:` URLs, non-`-0` integer cents, explicit-TZ timestamps, forms, actions, webhooks, and Gemini JSON). Syncs deduplicate on unique provider IDs.
 4. **Human-in-the-Loop AI:** AI extractions are stored as `pending` suggestions and NEVER mutate live deal stages or commitment totals without an explicit user click.
@@ -41,7 +42,7 @@ flowchart LR
 | `src/lib/ai/**`, `src/app/api/webhooks/**` | `integrations-ai-builder` | Gemini structured extraction pipelines & HMAC-verified webhook receivers |
 | `src/components/**` (incl. `ui/utils.ts`), `src/hooks/**` | `ui-builder` | Institutional light-mode `shadcn/ui` primitives, layouts, forms & HITL review cards |
 | `src/app/**/{page,layout,loading,error,not-found}.tsx`, `globals.css` | `ui-builder` | Next.js App Router RSC views, design tokens (`tabular-nums`), skeletons & error boundaries |
-| `tests/{backend,rls}/**` | `db-backend-builder` | Vitest unit tests & PGlite-based cross-tenant RLS isolation suites (`136` passing total after Cycle 2; harness in `tests/rls/helpers/`) |
+| `tests/{backend,rls}/**` | `db-backend-builder` | Vitest unit tests & PGlite-based cross-tenant RLS isolation suites (`188` passing total after Cycle 3; harness in `tests/rls/helpers/` auto-loads all migrations) |
 | `tests/{integrations,ai}/**` | `integrations-ai-builder` | Webhook signature, replay idempotency & Gemini Zod/HITL Vitest suites |
 | `tests/e2e/**` | `ui-builder` | Playwright end-to-end institutional user journeys (Cycle 8) |
 
@@ -52,8 +53,8 @@ flowchart LR
 | **Cycle 0** | **Engineering Constitution** | `AGENTS.md`, 5 subagents in `.agents/agents/`, 4 living docs in `docs/`. | **Done** |
 | **Cycle 1** | **Foundation, Supabase SSR, Vitest & CI** | Next.js 15 + TS strict + Tailwind/`shadcn/ui` light-mode shell; `server-only` + Zod env/common schemas; `@supabase/ssr` client/server/middleware; Vitest (`34` tests) & GitHub Actions CI. | **Done** |
 | **Cycle 2** | **Multi-Tenant Auth, Orgs, RBAC & RLS** | Sign-in/sign-up/callback flows; `organizations`, `organization_members`, `audit_logs` migrations; `(SELECT auth.uid())` RLS; `BEFORE UPDATE` role-escalation triggers; org onboarding/switcher & RLS tests. Added `organization_invitations`, sandbox demo org isolation, last-owner lock. | **Done** (audit PASS; LOW items open) |
-| **Cycle 3** | **Funds & Institutional LP Directory** | `funds`, `lp_institutions`, `lp_contacts` schemas & RLS; mandate filtering, search & pagination; purely fictitious institutional seed data. | **Next** |
-| **Cycle 4** | **Capital Formation Pipeline & Commitments** | `deals`, `deal_commitments`, `deal_stage_events`; Kanban + tabular pipeline; soft-circle, hard-circle & closed ledger; fund close analytics. | Pending |
+| **Cycle 3** | **Funds & Institutional LP Directory** | `funds`, `lp_institutions`, `lp_contacts` schemas & RLS; mandate filtering, search & pagination; purely fictitious institutional seed data. | **Done locally** (audit PASS; not committed or deployed) |
+| **Cycle 4** | **Capital Formation Pipeline & Commitments** | `deals`, `deal_commitments`, `deal_stage_events`; Kanban + tabular pipeline; soft-circle, hard-circle & closed ledger; fund close analytics. | **Next** |
 | **Cycle 5** | **Virtual Data Room (VDR) & Audit Trail** | Private Storage bucket `vdr-documents`; `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs`; signed URLs & watermark metadata. | Pending |
 | **Cycle 6** | **Idempotent Email & Meeting Sync** | HMAC-verified webhooks; `webhook_events` & `communications` with provider-ID `ON CONFLICT` idempotency; synced LP timeline. | Pending |
 | **Cycle 7** | **Human-in-the-Loop AI Intelligence** | Gemini structured Zod extraction (`ai_suggestions` with `status = 'pending'`), verbatim quotes, Approve / Edit & Approve / Dismiss UI + audit log. | Pending |

@@ -142,21 +142,45 @@ export interface PGliteSupabaseHarness {
   close: () => Promise<void>;
 }
 
+const MIGRATION_FILE_PATTERN = /^\d{14}_[a-z0-9_]+\.sql$/;
+
+/**
+ * Every `*.sql` migration in apply (timestamp) order. A badly named file throws instead of
+ * being silently skipped, so a migration can never go untested.
+ */
+export function listMigrationFiles(
+  migrationsDir: string = path.join(process.cwd(), "supabase/migrations"),
+): string[] {
+  const names = fs
+    .readdirSync(migrationsDir)
+    .filter((name) => name.toLowerCase().endsWith(".sql"))
+    .sort();
+
+  for (const name of names) {
+    if (!MIGRATION_FILE_PATTERN.test(name)) {
+      throw new Error(
+        `Invalid migration filename "${name}": expected <14-digit timestamp>_<lower_snake_case>.sql`,
+      );
+    }
+  }
+
+  return names.map((name) => path.join(migrationsDir, name));
+}
+
 export async function createPGliteSupabaseHarness(): Promise<PGliteSupabaseHarness> {
   const db = new PGlite();
-  const repoRoot = process.cwd();
-
-  const migrationPath = path.join(
-    repoRoot,
-    "supabase/migrations/20261203000001_init_multitenant_auth_rbac.sql",
-  );
-  const seedPath = path.join(repoRoot, "supabase/seed.sql");
-
-  const migrationSql = fs.readFileSync(migrationPath, "utf8");
+  const seedPath = path.join(process.cwd(), "supabase/seed.sql");
   const seedSql = fs.readFileSync(seedPath, "utf8");
 
+  const version = await db.query<{ server_version_num: string }>("SHOW server_version_num");
+  if (Number(version.rows[0]?.server_version_num) < 150000) {
+    throw new Error("The RLS harness requires PostgreSQL 15 or newer.");
+  }
+
   await db.exec(SUPABASE_AUTH_BOOTSTRAP_SQL);
-  await db.exec(migrationSql);
+  for (const migrationPath of listMigrationFiles()) {
+    await db.exec(fs.readFileSync(migrationPath, "utf8"));
+  }
   await db.exec(seedSql);
 
   return {

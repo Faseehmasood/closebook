@@ -9,6 +9,7 @@ import {
   SEED_USERS,
   COBALT_ORG,
   seedCobaltRidgeOrg,
+  listMigrationFiles,
 } from "./helpers/pglite-supabase-harness";
 
 describe("Cycle 2 Multi-Tenant PostgreSQL RLS, RBAC, Triggers & Consent Invites", () => {
@@ -24,17 +25,25 @@ describe("Cycle 2 Multi-Tenant PostgreSQL RLS, RBAC, Triggers & Consent Invites"
   });
 
   it("0. Enforces SQL static hygiene: zero pg_trigger_depth(), zero hardcoded emails, private schema unexposed to anon", async () => {
-    const migrationSql = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        "supabase/migrations/20261203000001_init_multitenant_auth_rbac.sql",
-      ),
-      "utf8",
+    const migrationPaths = listMigrationFiles();
+    expect(migrationPaths.map((p) => path.basename(p))).toEqual(
+      expect.arrayContaining([
+        "20261203000001_init_multitenant_auth_rbac.sql",
+        "20261208000001_funds_lp_crm.sql",
+      ]),
     );
-
-    expect(migrationSql).not.toContain("pg_trigger_depth");
-    expect(migrationSql).not.toContain("@redwoodcrest");
-    expect(migrationSql).not.toContain("@solstice");
+    for (const migrationPath of migrationPaths) {
+      const migrationSql = fs.readFileSync(migrationPath, "utf8");
+      expect(migrationSql).not.toContain("pg_trigger_depth");
+      expect(migrationSql).not.toContain("pg_trgm");
+      expect(migrationSql).not.toContain("@redwoodcrest");
+      expect(migrationSql).not.toContain("@solstice");
+      expect(migrationSql).not.toMatch(/@[a-z0-9-]+\.example/i);
+      // Every table must enable RLS in the migration that creates it.
+      for (const match of migrationSql.matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)/g)) {
+        expect(migrationSql).toContain(`ALTER TABLE public.${match[1]} ENABLE ROW LEVEL SECURITY;`);
+      }
+    }
 
     await expectPostgresErrorCode(
       harness.queryAsAnon("SELECT id FROM public.organizations"),

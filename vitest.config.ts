@@ -21,6 +21,13 @@ export default defineConfig({
   ],
   test: {
     environment: "node",
+    // Cap worker processes: parallel PGlite WASM suites crash workers on Windows.
+    poolOptions: {
+      forks: {
+        minForks: 1,
+        maxForks: 2,
+      },
+    },
     include: ["tests/**/*.test.ts"],
     clearMocks: true,
     restoreMocks: true,

@@ -7,6 +7,7 @@ import {
 } from "@/components/workspace/workspace-sidebar";
 import { WorkspaceTopbar } from "@/components/workspace/workspace-topbar";
 import { getCurrentAuthUser } from "@/lib/services/auth";
+import { getCrmCapabilities } from "@/lib/services/funds";
 import { getWorkspaceContextBySlug } from "@/lib/services/organizations";
 
 export interface WorkspaceOrgLayoutProps {
@@ -46,6 +47,11 @@ export default async function WorkspaceOrgLayout({
     );
   }
 
+  const { canViewCrm } = getCrmCapabilities({
+    role: context.currentMembership.role,
+    isSandbox: context.organization.isSandbox,
+  });
+
   return (
     <div className="flex min-h-screen flex-1 bg-background">
       <WorkspaceSidebar
@@ -55,6 +61,7 @@ export default async function WorkspaceOrgLayout({
         isSandbox={context.organization.isSandbox}
         role={context.currentMembership.role}
         pendingInvitationsCount={context.pendingInvitations.length}
+        canViewCrm={canViewCrm}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -68,6 +75,7 @@ export default async function WorkspaceOrgLayout({
         <WorkspaceMobileNav
           orgSlug={context.organization.slug}
           pendingInvitationsCount={context.pendingInvitations.length}
+          canViewCrm={canViewCrm}
         />
 
         <main

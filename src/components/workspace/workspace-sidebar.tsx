@@ -11,7 +11,9 @@ import {
   Kanban,
   Landmark,
   LayoutDashboard,
+  Lock,
   Shield,
+  Users,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +29,7 @@ export interface WorkspaceSidebarProps {
   isSandbox: boolean;
   role: OrgMemberRole;
   pendingInvitationsCount: number;
+  canViewCrm: boolean;
 }
 
 interface UpcomingNavItem {
@@ -36,12 +39,24 @@ interface UpcomingNavItem {
 }
 
 const UPCOMING_NAV_ITEMS: readonly UpcomingNavItem[] = [
-  { label: "Funds & LP CRM", cycle: "Cycle 3", icon: Briefcase },
   { label: "Capital Pipeline", cycle: "Cycle 4", icon: Kanban },
   { label: "Virtual Data Room", cycle: "Cycle 5", icon: FolderLock },
   { label: "AI Intelligence", cycle: "Cycle 7", icon: Bot },
   { label: "Roadshows", cycle: "Cycle 8", icon: CalendarRange },
 ];
+
+function crmNavItems(
+  orgSlug: string,
+): ReadonlyArray<{ label: string; href: string; icon: typeof Briefcase }> {
+  return [
+    { label: "Funds", href: `/app/${orgSlug}/funds`, icon: Briefcase },
+    { label: "LP Directory", href: `/app/${orgSlug}/lps`, icon: Users },
+  ];
+}
+
+function isPathWithin(pathname: string | null, href: string): boolean {
+  return pathname === href || (pathname?.startsWith(`${href}/`) ?? false);
+}
 
 export function WorkspaceSidebar({
   orgSlug,
@@ -50,6 +65,7 @@ export function WorkspaceSidebar({
   isSandbox,
   role,
   pendingInvitationsCount,
+  canViewCrm,
 }: WorkspaceSidebarProps): React.JSX.Element {
   const pathname = usePathname();
   const overviewHref = `/app/${orgSlug}`;
@@ -156,6 +172,48 @@ export function WorkspaceSidebar({
           </Link>
         </div>
 
+        {/* Funds & LP CRM */}
+        <div className="space-y-1">
+          <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Funds &amp; LP CRM
+          </p>
+          {crmNavItems(orgSlug).map((item) => {
+            const Icon = item.icon;
+            const isActive = isPathWithin(pathname, item.href);
+            return canViewCrm ? (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={isActive ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isActive
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-foreground hover:bg-secondary",
+                )}
+              >
+                <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            ) : (
+              <span
+                key={item.href}
+                aria-disabled="true"
+                className="flex cursor-default items-center justify-between rounded-md px-2.5 py-2 text-sm text-muted-foreground"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px]">
+                  <Lock aria-hidden="true" className="h-3 w-3" />
+                  Restricted
+                </span>
+              </span>
+            );
+          })}
+        </div>
+
         {/* Upcoming Domain Modules */}
         <div className="space-y-1">
           <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -196,11 +254,13 @@ export function WorkspaceSidebar({
 export interface WorkspaceMobileNavProps {
   orgSlug: string;
   pendingInvitationsCount: number;
+  canViewCrm: boolean;
 }
 
 export function WorkspaceMobileNav({
   orgSlug,
   pendingInvitationsCount,
+  canViewCrm,
 }: WorkspaceMobileNavProps): React.JSX.Element {
   const pathname = usePathname();
   const overviewHref = `/app/${orgSlug}`;
@@ -248,6 +308,36 @@ export function WorkspaceMobileNav({
         <Shield aria-hidden="true" className="h-3.5 w-3.5" />
         <span>Members &amp; RBAC</span>
       </Link>
+
+      {crmNavItems(orgSlug).map((item) => {
+        const Icon = item.icon;
+        const isActive = isPathWithin(pathname, item.href);
+        return canViewCrm ? (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={isActive ? "page" : undefined}
+            className={cn(
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+              isActive
+                ? "bg-primary text-primary-foreground"
+                : "text-foreground hover:bg-secondary",
+            )}
+          >
+            <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>{item.label}</span>
+          </Link>
+        ) : (
+          <span
+            key={item.href}
+            aria-disabled="true"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs text-muted-foreground"
+          >
+            <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>{item.label} (restricted)</span>
+          </span>
+        );
+      })}
     </nav>
   );
 }
