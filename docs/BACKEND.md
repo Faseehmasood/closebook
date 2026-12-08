@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 3 implemented locally (uncommitted, not applied to any hosted database) — second migration `supabase/migrations/20261208000001_funds_lp_crm.sql`, CRM schemas/services/actions, `188` Vitest tests in `20` files. Security audit: PASS; its 4 LOW items are fixed (§9.3). Cycle 2 is committed; its follow-ups are in §7.
+> **Current State:** Cycle 3 closed. Cycle 2 (`20261203000001`) and Cycle 3 (`20261208000001`) migrations are applied to `closebook-dev`, without seed data; hosted catalog results are in §9.6 and browser QA in §9.7. CRM schemas/services/actions, `188` Vitest tests in `20` files. Security audit: PASS; its 4 LOW items are fixed (§9.3). Cycle 2 is committed; its follow-ups are in §7.
 
 ---
 
@@ -38,7 +38,7 @@
 *Planned domain progression across Cycles 2–8:*
 
 1. **Identity & Multi-Tenancy (Cycle 2, done):** `organizations`, `organization_members`, `organization_invitations`, `audit_logs`. One migration, RLS enabled in the creating migration. Dropped redundant indexes are covered by leading columns of `UNIQUE(organization_id, user_id)`, `idx_organization_members_user_status_org`, `idx_audit_logs_org_created_at_desc`, and `UNIQUE(organization_id, email)`.
-2. **Funds & LP CRM (Cycle 3, done locally):** `funds`, `lp_institutions`, `lp_contacts` (§9)
+2. **Funds & LP CRM (Cycle 3, done):** `funds`, `lp_institutions`, `lp_contacts` (§9)
 3. **Pipeline & Commitments (Cycle 4):** `deals`, `deal_commitments`, `deal_stage_events`
 4. **Virtual Data Room (Cycle 5):** `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs` + Private Storage bucket `vdr-documents`
 5. **Communications & Sync (Cycle 6):** `webhook_events`, `communications`, `communication_participants`
@@ -105,7 +105,7 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 
 ## 7. Final Cycle 2 Status, Open Follow-Ups & Intentional Trade-Offs
 
-**Final results (Retry 2/2 + scoped final cleanup):** `npx tsc --noEmit` exit 0; `npm run lint` exit 0; `npm run build` exit 0; `npm test`: 16 files / 136 tests pass, but the first run on the final tree crashed with the known Vitest `Channel closed` worker error (`ERR_IPC_CHANNEL_CLOSED`, exit 1) and two reruns passed. Vitest settings were intentionally left unchanged. `security-qa-reviewer` verdicts: Retry 2 **PASS** (4 LOW); scoped review of the final cleanup diff **PASS** (0 CRITICAL / HIGH / MEDIUM, 5 new LOW). Nothing is committed, pushed or applied to any hosted database.
+**Final results (Retry 2/2 + scoped final cleanup):** `npx tsc --noEmit` exit 0; `npm run lint` exit 0; `npm run build` exit 0; `npm test`: 16 files / 136 tests pass, but the first run on the final tree crashed with the known Vitest `Channel closed` worker error (`ERR_IPC_CHANNEL_CLOSED`, exit 1) and two reruns passed. Vitest settings were intentionally left unchanged. `security-qa-reviewer` verdicts: Retry 2 **PASS** (4 LOW); scoped review of the final cleanup diff **PASS** (0 CRITICAL / HIGH / MEDIUM, 5 new LOW). At the close of Cycle 2 nothing was committed, pushed or applied to any hosted database (superseded: see §9.6).
 
 **Resolved this cycle:** H-1 (invite accept requires confirmed, live, non-anonymous, non-SSO, non-banned, matching-email caller), M-1 (`organization_invitations`, uniform invite response, no `auth.users` read at invite time), M-2 (org-row `FOR UPDATE` before last-owner count), M-3 (all demo memberships in `is_sandbox` orgs), M-B (`expires_at` 14 days plus shared predicate `private.invitation_is_acceptable`: not expired AND inviter still an active owner/admin allowed to grant that role; re-invite deletes only rows the predicate rejects), L-B (authority re-read after the lock), L-3, L-4 (single `getVerifiedRequestAuth()` in `src/lib/services/request-auth.ts`; service-layer `getUser()` call sites 7 -> 1, members page 4 -> 1, middleware still makes its own), L-E, L-F, L-G. M-A is mitigated, not closed: see §8.
 
@@ -129,7 +129,7 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 
 **Accepted risk:** the shared sandbox user can call Supabase Auth `updateUser` (password/email) from the browser with her own session; app code cannot block it. Her `is_sandbox_demo` flag lives in `raw_app_meta_data` and keeps blocking invite accept and org creation.
 
-**Migration deployment state (checked 2026-12-06):** the four tables return `PGRST205` through the hosted project's PostgREST, and `supabase/` has no git history, so this migration was never committed and is not applied to the hosted project (limits: this only shows the exposed API schema, not the migration history table or other machines' local databases; Docker/psql are absent here). Therefore in-place edits are acceptable and NO corrective migration was written. **From the first commit onward, every schema change must be a new forward migration.** First deployment will apply this single migration with all changes at once.
+**Migration deployment state:** **Current:** `20261203000001` is applied to `closebook-dev` (§9.6); never edit it, use forward migrations. *Historical check of 2026-12-06, now superseded:* the four tables return `PGRST205` through the hosted project's PostgREST, and `supabase/` has no git history, so this migration was never committed and is not applied to the hosted project (limits: this only shows the exposed API schema, not the migration history table or other machines' local databases; Docker/psql are absent here). Therefore in-place edits are acceptable and NO corrective migration was written. **From the first commit onward, every schema change must be a new forward migration.** First deployment will apply this single migration with all changes at once.
 
 **Pending real-Supabase verification (none of these ran):** (1) `supabase start` / CLI parse of `supabase/config.toml` (CLI 2.108.0 installed, Docker absent); (2) two-connection last-owner race, demote/remove race under the reordered lock, delete-vs-demote deadlock `40P01`, and accept racing an inviter demotion; (3) `supabase db reset` then real GoTrue `signInWithPassword` with the seed hash and the seed's `auth.identities` insert; (4) real `auth.users` columns `deleted_at`, `is_anonymous`, `is_sso_user`, `banned_until`; (5) Supabase's real default privileges vs the harness emulation; (6) real auth-js sign-out failure behaviour (open LOW 1) and the local email-confirm redirect flow end to end; (7) "Confirm email" ON in every environment (see §8). (8) with Confirm email OFF and the guard on, sign up and confirm the `sb-*` cookies are cleared and `/app` redirects to login; (9) block `/auth/v1/logout` in DevTools to simulate a global sign-out failure and confirm cookies are still cleared; (10) real PostgREST `rpc('list_org_invitations')` row shape and `timestamptz` string format vs the Zod regex, real `auth.uid()` inside the definer function, and `DELETE ... RETURNING ... INTO` / `to_char` on real Postgres; (11) two concurrent replacements of the same stale invitation produce exactly one superseded row; (12) more than 200 invitations: stable ordering and UI cap.
 
@@ -172,14 +172,17 @@ Other environments (staging, preview, teammates' local setups) are unverified. N
 3. Seed contacts no longer reuse login users' emails (asserted by a test). An existing local database shows the new names only after a reset.
 4. Tests added for `deal_lead` restore rejection and for `service_role` having no EXECUTE on private CRM functions.
 
-Edit the Cycle 3 migration in place only while it is uncommitted and unapplied; afterwards use a forward migration.
+The Cycle 3 migration is now applied to `closebook-dev`: never edit it, use a forward migration.
 
-### 9.4 Pending real-Supabase verification (none ran; Docker/psql are absent on the dev machine)
-- Seed runs as a trusted session under `supabase db reset` (otherwise sandbox rows fail with `SANDBOX_LOCKED`); under PostgREST `session_user` is `authenticator` and `role` is `authenticated`; check what Studio SQL editor and cron sessions resolve to.
-- PostgREST: `ilike` backslash escaping, `ov` on enum arrays, `PGRST103` past the last page, FK-hint embed with order/limit, `23505` message format, column grants with returning, bigint/timestamp formats.
-- `normalize(..., NFKC)` in a generated column; real default privileges after `REVOKE` (including `service_role`); definer owner can read memberships.
-- Two connections: concurrent primary switch, institution archive vs contact insert, `40P01`.
-- Browser QA of the three screens; `Referrer-Policy: same-origin` response header.
+### 9.4 Still pending verification (Docker/psql are absent on the dev machine)
+- Local Docker seed run: `supabase db reset` must run the seed as a trusted session (otherwise sandbox rows fail with `SANDBOX_LOCKED`).
+- Session identity: under PostgREST `session_user` should be `authenticator` and `role` `authenticated`; check what Studio SQL editor and cron sessions resolve to.
+- Hosted Sandbox and External-LP accounts; cross-tenant isolation with real users of two organizations.
+- Browser paths not reported in §9.7: LP institution archive/restore, contact archive/restore, restore-with-new-name/email collisions, stale-write conflict between two tabs.
+- Console tab check (errors, hydration warnings); expanded `Response headers` inspection for `Referrer-Policy: same-origin`.
+- PostgREST details not inspected at request level: `ilike` backslash escaping, `ov` on enum arrays, `PGRST103`, FK-hint embed order/limit, `23505` message format, column grants with returning, bigint/timestamp formats.
+- Concurrent race conditions (two connections): primary switch, institution archive vs contact insert, `40P01`.
+- `EXPLAIN ANALYZE` checks (§9.5).
 
 ### 9.5 `EXPLAIN (ANALYZE, BUFFERS)` checklist (local or scratch only, synthetic volume, as `authenticated`, then `ROLLBACK`; no performance has been measured)
 | # | Query | Look for |
@@ -194,3 +197,28 @@ Edit the Cycle 3 migration in place only while it is uncommitted and unapplied; 
 | 8 | Contacts of one institution | `idx_lp_contacts_org_institution` |
 | 9 | Contact list embed through PostgREST SQL | No per-contact subplans |
 | 10 | Org delete with CRM data | Succeeds; inspect trigger time and calls |
+
+### 9.6 Hosted deployment and catalog results (`closebook-dev`, 2026-12-07)
+`supabase migration list` shows `20261203000001` and `20261208000001` in both Local and Remote. Cycle 2 was already applied when first listed; Cycle 3 was applied with `supabase db push`. No seed was run (the three CRM tables held 0 rows right after the apply). The list compares version numbers, not file content.
+
+Read-only catalog queries on PostgreSQL 17.12 (UTF8) for the Cycle 3 objects. These show configuration, not behaviour:
+
+| Check | Result |
+| :--- | :--- |
+| RLS | Enabled (not forced) on `funds`, `lp_institutions`, `lp_contacts`; 3 / 3 / 4 policies, all `TO authenticated` with an `auth.uid()` check; write checks use the non-sandbox helper |
+| Table and column privileges | `anon`, `service_role`: none; no PUBLIC grants; `authenticated`: SELECT, the approved INSERT/UPDATE columns, DELETE on `lp_contacts` only |
+| 16 private CRM functions | `search_path` empty; no EXECUTE for PUBLIC, `anon`, `service_role`; `authenticated` only on the two org-id helpers |
+| `private` schema usage | `authenticated` only (of `anon`, `authenticated`, `service_role`) |
+| Definer owner | `postgres` (bypasses RLS and owns `organization_members`) |
+| Objects | Triggers enabled, indexes and composite FK present, generated columns (including NFKC `name_key`) created |
+
+### 9.7 Browser QA (performed and reported by the user on a non-sandbox "Alderbrook" workspace)
+**Owner:**
+- Created a fund; a duplicate name showed a readable error in the UI (the raw database error code was not observed); archived and restored the fund.
+- Created two LP institutions (`USD` and `GBP` tickets) and tested the directory filters: `%` name search, `Buyout` strategy, `USD` ticket range, and `?page=99` clamping back to page 1.
+- Added, updated, switched primary and deleted LP contacts.
+- Audit ledger showed 21 events with readable action labels and did not expose contact email or phone.
+
+**Deal Lead:** Funds were read-only; LP and contact create/edit were available, with no archive or delete controls.
+
+**UI readability follow-up:** the visible contact audit entries showed record IDs and the date, but not which fields changed or the time of day.

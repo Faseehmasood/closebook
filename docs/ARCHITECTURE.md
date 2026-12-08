@@ -1,7 +1,7 @@
 # Closebook — System Architecture (`docs/ARCHITECTURE.md`)
 
 > **Living Document Rule:** Keep this file **under 120 lines**. Every agent MUST read this file before scanning directories.
-> **Current State:** Cycle 3 implemented locally, uncommitted and not applied to any hosted database (`funds`, `lp_institutions`, `lp_contacts` with RLS, guard and audit triggers; Funds, LP Directory and LP detail screens; `188` Vitest tests in `20` files; audit PASS, its 4 LOW items fixed). Cycle 2 is committed. Pending live checks and `EXPLAIN ANALYZE` list: `docs/BACKEND.md` §9; Auth config: §8. Cycle 4 is next.
+> **Current State:** Cycle 3 closed; Cycle 2 (`20261203000001`) and Cycle 3 (`20261208000001`) migrations are applied to `closebook-dev`, without seed data. Hosted catalog checks passed (`docs/BACKEND.md` §9.6); Owner and Deal Lead browser QA reported separately (§9.7). Delivered: `funds`, `lp_institutions`, `lp_contacts` with RLS, guard and audit triggers; Funds, LP Directory and LP detail screens; `188` Vitest tests in `20` files; audit PASS, its 4 LOW items fixed. Still pending: `docs/BACKEND.md` §9.4-9.5; Auth config: §8. Cycle 4 is next.
 
 ## 1. System Overview
 
@@ -53,7 +53,7 @@ flowchart LR
 | **Cycle 0** | **Engineering Constitution** | `AGENTS.md`, 5 subagents in `.agents/agents/`, 4 living docs in `docs/`. | **Done** |
 | **Cycle 1** | **Foundation, Supabase SSR, Vitest & CI** | Next.js 15 + TS strict + Tailwind/`shadcn/ui` light-mode shell; `server-only` + Zod env/common schemas; `@supabase/ssr` client/server/middleware; Vitest (`34` tests) & GitHub Actions CI. | **Done** |
 | **Cycle 2** | **Multi-Tenant Auth, Orgs, RBAC & RLS** | Sign-in/sign-up/callback flows; `organizations`, `organization_members`, `audit_logs` migrations; `(SELECT auth.uid())` RLS; `BEFORE UPDATE` role-escalation triggers; org onboarding/switcher & RLS tests. Added `organization_invitations`, sandbox demo org isolation, last-owner lock. | **Done** (audit PASS; LOW items open) |
-| **Cycle 3** | **Funds & Institutional LP Directory** | `funds`, `lp_institutions`, `lp_contacts` schemas & RLS; mandate filtering, search & pagination; purely fictitious institutional seed data. | **Done locally** (audit PASS; not committed or deployed) |
+| **Cycle 3** | **Funds & Institutional LP Directory** | `funds`, `lp_institutions`, `lp_contacts` schemas & RLS; mandate filtering, search & pagination; purely fictitious institutional seed data. | **Done** (audit PASS; migration on `closebook-dev`; some live checks pending) |
 | **Cycle 4** | **Capital Formation Pipeline & Commitments** | `deals`, `deal_commitments`, `deal_stage_events`; Kanban + tabular pipeline; soft-circle, hard-circle & closed ledger; fund close analytics. | **Next** |
 | **Cycle 5** | **Virtual Data Room (VDR) & Audit Trail** | Private Storage bucket `vdr-documents`; `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs`; signed URLs & watermark metadata. | Pending |
 | **Cycle 6** | **Idempotent Email & Meeting Sync** | HMAC-verified webhooks; `webhook_events` & `communications` with provider-ID `ON CONFLICT` idempotency; synced LP timeline. | Pending |
