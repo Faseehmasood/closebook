@@ -1,7 +1,7 @@
 # Closebook — Frontend & App Router Guide (`docs/FRONTEND.md`)
 
 > **Primary Owner:** `ui-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 3 implemented locally (uncommitted) — Cycle 2 auth/workspace UI plus Funds, LP Directory and LP detail screens (§1.2). Not yet rendered in a browser. Routes live under `src/app/app/[orgSlug]/**` (the `(workspace)` group in §2 was a plan only).
+> **Current State:** Cycle 3 is committed on `main` and its migration is applied to `closebook-dev`, without seed data — Cycle 2 auth/workspace UI plus Funds, LP Directory and LP detail screens (§1.2). Owner and Deal Lead flows were manually checked in the browser on the Alderbrook workspace (`docs/BACKEND.md` §9.7); unobserved checks remain pending (§9.4-9.5). Routes live under `src/app/app/[orgSlug]/**` (the `(workspace)` group in §2 was a plan only).
 
 ---
 
