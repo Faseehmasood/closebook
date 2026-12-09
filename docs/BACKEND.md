@@ -222,3 +222,17 @@ Read-only catalog queries on PostgreSQL 17.12 (UTF8) for the Cycle 3 objects. Th
 **Deal Lead:** Funds were read-only; LP and contact create/edit were available, with no archive or delete controls.
 
 **UI readability follow-up:** the visible contact audit entries showed record IDs and the date, but not which fields changed or the time of day.
+
+---
+
+## 10. Cycle 4 Phase 1 — Pipeline backend (local checkpoint; migration `20261209000001` NOT applied anywhere)
+
+Backend only; screens, the audit-log UI follow-up and the full Step 6 docs refresh belong to Phase 2.
+
+- **Tables:** `deals` (one per org + fund + LP), `deal_commitments` (append-only closed money), `deal_stage_events` (append-only history). Amounts are BIGINT cents in the fund's currency (no currency column). SELECT for owner/admin/deal_lead only; no write grants, so every write goes through `SECURITY DEFINER` RPCs (`search_path = ''`, EXECUTE to `authenticated` only) that check uid, active membership role and sandbox before any row lookup.
+- **Roles:** `deal_lead` may create and move deals through `hard_circle`. Only active owner/admin may record a close, void, release, or reopen a `closed` deal (F5, enforced in the RPC and in the deals guard trigger). Closes need a `raising` fund; void needs a `raising` fund (reopen a closed fund first).
+- **Seed rule (F3):** direct INSERT into `deal_commitments` is rejected for every session unless the transaction-local setting `closebook.pipeline_close_core` is `on`, which only the shared close core sets. Seeds must call `private.seed_record_deal_close(...)` (trusted session only), which runs the same core as `record_deal_close`.
+- **Retry contract (F4):** reuse the SAME `clientRequestId` for retries of one close submission; use a FRESH id for each new close. A replay after the commitment was voided returns it with `replayed = true` and `voidedAt` set and changes nothing; the UI must show the voided state, never "closed".
+- **Hard cap:** closes/voids/releases lock the fund `FOR NO KEY UPDATE` (order fund, institution, deal); create/move take the fund `FOR SHARE`; `trg_20_hard_cap` re-sums live closed money under the fund lock; fund edits that lower the cap below closed money, or close/archive a fund with open amounts, are rejected by `trg_25_pipeline_guard`.
+- **F1 status: NOT RUN.** No disposable PostgreSQL exists on the dev machine. The runbook is `tests/rls/concurrency/README.md` (two simultaneous closes against one cap; close vs cap edit in both orders). Single-connection PGlite cannot prove lock waits, the cap race or deadlock freedom.
+- **Also unverified:** real PostgREST argument typing (`smallint`, `date`, null amount) and the `lp_institutions!deals_lp_institution_fk` embed hint; behaviour on hosted Supabase.

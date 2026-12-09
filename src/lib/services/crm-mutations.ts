@@ -28,6 +28,11 @@ const CRM_ERROR_MESSAGES: Record<CrmErrorCode, string> = {
   ARCHIVED_RECORD: "Archived records are read-only. Restore the record first.",
   CONFLICT_RETRY: "This change collided with another update. Please try again.",
   CONSTRAINT_VIOLATION: "One or more values are not allowed.",
+  FUND_HAS_OPEN_PIPELINE:
+    "This fund still has deals with an open amount. Release or decline them before closing or archiving the fund.",
+  LP_HAS_OPEN_PIPELINE:
+    "This institution still has deals with an open amount. Release or decline them before archiving it.",
+  HARD_CAP_BELOW_CLOSED: "The hard cap cannot be lower than the money already closed in this fund.",
   OPERATION_FAILED: "The operation could not be completed.",
 };
 
@@ -94,6 +99,12 @@ export function mapCrmDatabaseError(error: {
       if (message.startsWith("SANDBOX_LOCKED:")) return "SANDBOX_LOCKED";
       if (message.startsWith("ARCHIVED_RECORD:")) return "ARCHIVED_RECORD";
       return "FORBIDDEN";
+    case "P0001":
+      // Cycle 4 pipeline guards on funds / lp_institutions: stable message prefixes only.
+      if (message.startsWith("OPEN_PIPELINE: fund")) return "FUND_HAS_OPEN_PIPELINE";
+      if (message.startsWith("OPEN_PIPELINE: institution")) return "LP_HAS_OPEN_PIPELINE";
+      if (message.startsWith("HARD_CAP_BELOW_CLOSED:")) return "HARD_CAP_BELOW_CLOSED";
+      return "OPERATION_FAILED";
     default:
       return "OPERATION_FAILED";
   }

@@ -200,6 +200,43 @@ describe("Cycle 3 CRM actions and services", () => {
     expect(mapCrmDatabaseError({ code: "XX000" })).toBe("OPERATION_FAILED");
   });
 
+  it("Cycle 4 guards on funds and institutions map to their own codes by SQLSTATE plus prefix only", async () => {
+    const fundOpen = { code: "P0001", message: "OPEN_PIPELINE: fund still has deals with an open amount; release or decline them first" };
+    const lpOpen = { code: "P0001", message: "OPEN_PIPELINE: institution still has deals with an open amount; release or decline them first" };
+    const capBelow = { code: "P0001", message: "HARD_CAP_BELOW_CLOSED: hard cap cannot be lower than the money already closed" };
+    expect(mapCrmDatabaseError(fundOpen)).toBe("FUND_HAS_OPEN_PIPELINE");
+    expect(mapCrmDatabaseError(lpOpen)).toBe("LP_HAS_OPEN_PIPELINE");
+    expect(mapCrmDatabaseError(capBelow)).toBe("HARD_CAP_BELOW_CLOSED");
+    // Existing mappings are untouched and unknown P0001 text stays generic.
+    expect(mapCrmDatabaseError({ code: "P0001", message: "something else" })).toBe("OPERATION_FAILED");
+    expect(mapCrmDatabaseError({ code: "P0001", message: "see OPEN_PIPELINE: fund" })).toBe("OPERATION_FAILED");
+    expect(mapCrmDatabaseError({ code: "XX000", message: fundOpen.message })).toBe("OPERATION_FAILED");
+    expect(mapCrmDatabaseError({ code: "42501", message: fundOpen.message })).toBe("FORBIDDEN");
+
+    // End to end through the existing Cycle 3 actions: safe fixed messages, no row values, no revalidate.
+    responses = [{ error: fundOpen }, { error: capBelow }, { error: lpOpen }];
+    const results = [
+      await updateFundAction({ ...fundUpdate, status: "closed" }),
+      await updateFundAction({ ...fundUpdate, hardCap: "300,000,000" }),
+      await setLpInstitutionArchivedAction({
+        organizationId: ORG_ID,
+        institutionId: ID,
+        archived: true,
+        expectedRowVersion: 2,
+      }),
+    ];
+    expect(results).toMatchObject([
+      { success: false, code: "FUND_HAS_OPEN_PIPELINE" },
+      { success: false, code: "HARD_CAP_BELOW_CLOSED" },
+      { success: false, code: "LP_HAS_OPEN_PIPELINE" },
+    ]);
+    for (const result of results) {
+      expect(result.success ? "" : result.error).toMatch(/^[A-Z][^0-9]*\.$/);
+    }
+    expect(JSON.stringify(results)).not.toMatch(/OPEN_PIPELINE:|HARD_CAP_BELOW_CLOSED:|P0001/);
+    expect(mockRevalidatePath).not.toHaveBeenCalled();
+  });
+
   it("error results never contain emails or raw database text", async () => {
     const leaky = {
       code: "23505",
