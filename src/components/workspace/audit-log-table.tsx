@@ -20,7 +20,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatOrgMemberRole } from "@/components/workspace/role-badge";
-import { formatInstitutionalUtcDate } from "@/lib/schemas/common";
+import { summarizeAuditEntry } from "@/lib/schemas/audit-display";
+import { formatInstitutionalUtcDateTime } from "@/lib/schemas/common";
 import type {
   AuditLogDTO,
   OrgMemberRole,
@@ -33,38 +34,9 @@ export interface AuditLogTableProps {
   currentRole: OrgMemberRole;
 }
 
-const AUDIT_ACTION_LABELS: Record<string, string> = {
-  "organization.created": "Workspace Provisioned",
-  "organization.updated": "Workspace Settings Updated",
-  "member.invited": "Member Invitation Recorded",
-  "member.invitation_superseded": "Invitation Replaced",
-  "member.accepted":"Invitation Consent Accepted",
-  "member.role_updated": "Member Role Updated",
-  "member.status_updated": "Member Status Updated",
-  "member.removed": "Member Access Revoked",
-  "member.invitation_revoked": "Invitation Revoked",
-  "fund.created": "Fund Created",
-  "fund.updated": "Fund Updated",
-  "fund.status_changed": "Fund Status Changed",
-  "lp_institution.created": "LP Institution Added",
-  "lp_institution.updated": "LP Institution Updated",
-  "lp_institution.archived": "LP Institution Archived",
-  "lp_institution.unarchived": "LP Institution Restored",
-  "lp_contact.created": "LP Contact Added",
-  "lp_contact.updated": "LP Contact Updated",
-  "lp_contact.archived": "LP Contact Archived",
-  "lp_contact.unarchived": "LP Contact Restored",
-  "lp_contact.deleted": "LP Contact Deleted",
-  "sandbox.seeded": "Synthetic Sandbox Seeded",
-};
-
-function formatAuditActionLabel(action: string): string {
-  return AUDIT_ACTION_LABELS[action] ?? action;
-}
-
 function safeFormatUtcTimestamp(isoTimestamp: string): string {
   try {
-    return formatInstitutionalUtcDate(isoTimestamp);
+    return formatInstitutionalUtcDateTime(isoTimestamp);
   } catch {
     return "—";
   }
@@ -75,25 +47,6 @@ function shortenIdentifier(id: string | null): string {
     return "system";
   }
   return id.length > 12 ? `${id.slice(0, 8)}…` : id;
-}
-
-function summarizeAuditMetadata(
-  metadata: Record<string, unknown>,
-): Array<{ key: string; value: string }> {
-  const entries: Array<{ key: string; value: string }> = [];
-  for (const [key, raw] of Object.entries(metadata)) {
-    if (entries.length >= 3) {
-      break;
-    }
-    if (
-      typeof raw === "string" ||
-      typeof raw === "number" ||
-      typeof raw === "boolean"
-    ) {
-      entries.push({ key, value: String(raw) });
-    }
-  }
-  return entries;
 }
 
 export function AuditLogTable({
@@ -209,12 +162,12 @@ export function AuditLogTable({
             </TableHeader>
             <TableBody>
               {logs.map((log) => {
-                const summaryEntries = summarizeAuditMetadata(log.metadata);
+                const summary = summarizeAuditEntry(log);
                 return (
                   <TableRow key={log.id}>
                     <TableCell className="px-6 align-top">
                       <div className="font-medium text-foreground">
-                        {formatAuditActionLabel(log.action)}
+                        {summary.label}
                       </div>
                       <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                         {log.action}
@@ -234,16 +187,27 @@ export function AuditLogTable({
                       {shortenIdentifier(log.actorUserId)}
                     </TableCell>
                     <TableCell className="max-w-xs align-top">
-                      {summaryEntries.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5">
-                          {summaryEntries.map((item) => (
-                            <span
-                              key={item.key}
-                              className="inline-flex items-center rounded border border-border bg-secondary/60 px-2 py-0.5 font-mono text-[11px] text-foreground"
-                            >
-                              {item.key}: {item.value}
-                            </span>
-                          ))}
+                      {summary.changedFields.length > 0 ||
+                      summary.contextChips.length > 0 ? (
+                        <div className="space-y-1.5">
+                          {summary.changedFields.length > 0 ? (
+                            <p className="text-xs text-foreground">
+                              <span className="font-medium">Changed:</span>{" "}
+                              {summary.changedFields.join(", ")}
+                            </p>
+                          ) : null}
+                          {summary.contextChips.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {summary.contextChips.map((chip) => (
+                                <span
+                                  key={chip.key}
+                                  className="inline-flex items-center rounded border border-border bg-secondary/60 px-2 py-0.5 font-mono text-[11px] text-foreground"
+                                >
+                                  {chip.key}: {chip.value}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
                       ) : (
                         <span className="text-xs text-muted-foreground">

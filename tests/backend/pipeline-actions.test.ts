@@ -417,7 +417,12 @@ describe("Cycle 4 pipeline actions and services", () => {
         { data: [event] },
       ];
       const detail = await getDealDetail(ORG, DEAL);
-      expect(detail).toMatchObject({ listsTruncated: false, droppedRowCount: 0 });
+      expect(detail).toMatchObject({
+        commitmentsTruncated: false,
+        eventsTruncated: false,
+        ledgerComplete: true,
+        droppedRowCount: 0,
+      });
       expect(detail?.commitments).toHaveLength(1);
       expect(detail?.events[0]).toMatchObject({ eventType: "close_recorded", toOpenCents: 500_000_000 });
       expect(calls.filter((c) => c.method === "select")).toHaveLength(2);
@@ -431,6 +436,31 @@ describe("Cycle 4 pipeline actions and services", () => {
 
       responses = [{ data: { ...dealJson, stage: "bogus", lp_institutions: { name: "x" }, deal_commitments: [] } }];
       await expect(getDealDetail(ORG, DEAL)).rejects.toThrow(/^Unable to load this deal\.$/);
+    });
+
+    it("detail separates ledger truncation from history truncation and flags an incomplete ledger", async () => {
+      const event = {
+        id: COMMITMENT, organization_id: ORG, deal_id: DEAL, event_type: "close_recorded",
+        from_stage: "hard_circle", to_stage: "hard_circle", from_open_cents: 2_000_000_000,
+        to_open_cents: 500_000_000, commitment_id: COMMITMENT, actor_user_id: USER_ID,
+        created_at: "2026-12-09T14:41:29.181+00:00",
+      };
+      // 201 ledger rows (one past the bound), a short history.
+      responses = [
+        { data: { ...dealJson, lp_institutions: { name: "Beacon Endowment" }, deal_commitments: Array.from({ length: 201 }, () => commitmentJson) } },
+        { data: [event] },
+      ];
+      const truncated = await getDealDetail(ORG, DEAL);
+      expect(truncated).toMatchObject({ commitmentsTruncated: true, eventsTruncated: false, ledgerComplete: false });
+      expect(truncated?.commitments).toHaveLength(200);
+
+      // A ledger row failing validation also makes the ledger incomplete.
+      responses = [
+        { data: { ...dealJson, lp_institutions: { name: "Beacon Endowment" }, deal_commitments: [commitmentJson, { ...commitmentJson, amount_cents: 0 }] } },
+        { data: Array.from({ length: 201 }, () => event) },
+      ];
+      const dropped = await getDealDetail(ORG, DEAL);
+      expect(dropped).toMatchObject({ commitmentsTruncated: false, eventsTruncated: true, ledgerComplete: false, droppedRowCount: 1 });
     });
   });
 });

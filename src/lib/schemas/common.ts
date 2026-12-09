@@ -173,21 +173,8 @@ function computeUtcTimestampMs(
   return utcDate.getTime() - signedOffsetMinutes * 60_000;
 }
 
-export function formatInstitutionalUtcDate(isoTimestamp: string): string {
+function parseTimezoneAwareUtcMs(isoTimestamp: string): number {
   const trimmed = isoTimestamp.trim();
-
-  const dateOnlyMatch = ISO_DATE_ONLY_PATTERN.exec(trimmed);
-  if (dateOnlyMatch) {
-    const year = Number(dateOnlyMatch[1]);
-    const month = Number(dateOnlyMatch[2]);
-    const day = Number(dateOnlyMatch[3]);
-
-    assertValidCalendarDate(year, month, day, isoTimestamp);
-
-    const utcMs = computeUtcTimestampMs(year, month, day, 0, 0, 0, 0, 0);
-    return `${INSTITUTIONAL_UTC_DATE_FORMATTER.format(new Date(utcMs))} UTC`;
-  }
-
   const dateTimeMatch = ISO_DATE_TIME_WITH_TZ_PATTERN.exec(trimmed);
   if (!dateTimeMatch) {
     throw new Error(
@@ -248,7 +235,7 @@ export function formatInstitutionalUtcDate(isoTimestamp: string): string {
     signedOffsetMinutes = signMultiplier * (offsetHours * 60 + offsetMinutes);
   }
 
-  const utcMs = computeUtcTimestampMs(
+  return computeUtcTimestampMs(
     year,
     month,
     day,
@@ -258,6 +245,48 @@ export function formatInstitutionalUtcDate(isoTimestamp: string): string {
     milliseconds,
     signedOffsetMinutes,
   );
+}
 
+export function formatInstitutionalUtcDate(isoTimestamp: string): string {
+  const trimmed = isoTimestamp.trim();
+
+  const dateOnlyMatch = ISO_DATE_ONLY_PATTERN.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+
+    assertValidCalendarDate(year, month, day, isoTimestamp);
+
+    const utcMs = computeUtcTimestampMs(year, month, day, 0, 0, 0, 0, 0);
+    return `${INSTITUTIONAL_UTC_DATE_FORMATTER.format(new Date(utcMs))} UTC`;
+  }
+
+  const utcMs = parseTimezoneAwareUtcMs(trimmed);
   return `${INSTITUTIONAL_UTC_DATE_FORMATTER.format(new Date(utcMs))} UTC`;
+}
+
+const TIME_PART_PAD = 2;
+
+/**
+ * Deterministic UTC date and time, e.g. `Mar 15, 2026, 14:30 UTC` (24h, minute precision,
+ * seconds truncated). Same strict parsing as `formatInstitutionalUtcDate` for date-times:
+ * only ISO 8601 / PostgreSQL TIMESTAMPTZ strings with an explicit `Z`/offset are accepted and
+ * the result is shifted to UTC. Timezone-less date-times and invalid calendar/time values throw.
+ * A date-only `YYYY-MM-DD` input is REJECTED (throws): it has no time of day, so rendering
+ * one would invent `00:00`; use `formatInstitutionalUtcDate` for date-only values.
+ * No locale or host time zone dependence.
+ */
+export function formatInstitutionalUtcDateTime(isoTimestamp: string): string {
+  const trimmed = isoTimestamp.trim();
+  if (ISO_DATE_ONLY_PATTERN.test(trimmed)) {
+    throw new Error(
+      `Invalid ISO timestamp: "${isoTimestamp}". A date-only value has no time of day; use formatInstitutionalUtcDate.`,
+    );
+  }
+  const utcMs = parseTimezoneAwareUtcMs(trimmed);
+  const instant = new Date(utcMs);
+  const hh = String(instant.getUTCHours()).padStart(TIME_PART_PAD, "0");
+  const mm = String(instant.getUTCMinutes()).padStart(TIME_PART_PAD, "0");
+  return `${INSTITUTIONAL_UTC_DATE_FORMATTER.format(instant)}, ${hh}:${mm} UTC`;
 }

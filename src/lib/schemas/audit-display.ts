@@ -1,0 +1,181 @@
+import { z } from "zod";
+import type { AuditLogDTO } from "@/lib/schemas/organizations";
+
+/**
+ * Pure audit display model (no React, no server-only; safe for Server and Client Components).
+ *
+ * PII / amount policy (decided, do not loosen without a blueprint):
+ * - Cycle 3 CRM audit rows keep storing `name`, `target_size_cents`, `hard_cap_cents` and
+ *   `previous_*` values in `metadata` (immutable ledger, not changed here), but the UI NEVER
+ *   surfaces them. The UI shows only the human labels of the changed COLUMN NAMES plus a few
+ *   scalar non-sensitive context chips (status, currency, stage names, shortened ids).
+ * - Values of email / phone / names / titles / reasons / notes and every `*_cents` amount are
+ *   never rendered, whatever `changed_fields` claims.
+ */
+
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  "organization.created": "Workspace Provisioned",
+  "organization.updated": "Workspace Settings Updated",
+  "member.invited": "Member Invitation Recorded",
+  "member.invitation_superseded": "Invitation Replaced",
+  "member.accepted": "Invitation Consent Accepted",
+  "member.role_updated": "Member Role Updated",
+  "member.status_updated": "Member Status Updated",
+  "member.removed": "Member Access Revoked",
+  "member.invitation_revoked": "Invitation Revoked",
+  "fund.created": "Fund Created",
+  "fund.updated": "Fund Updated",
+  "fund.status_changed": "Fund Status Changed",
+  "lp_institution.created": "LP Institution Added",
+  "lp_institution.updated": "LP Institution Updated",
+  "lp_institution.archived": "LP Institution Archived",
+  "lp_institution.unarchived": "LP Institution Restored",
+  "lp_contact.created": "LP Contact Added",
+  "lp_contact.updated": "LP Contact Updated",
+  "lp_contact.archived": "LP Contact Archived",
+  "lp_contact.unarchived": "LP Contact Restored",
+  "lp_contact.deleted": "LP Contact Deleted",
+  "sandbox.seeded": "Synthetic Sandbox Seeded",
+  // Cycle 4: written by private.trg_deal_stage_events_audit.
+  "deal.created": "Pipeline Deal Created",
+  "deal.stage_changed": "Deal Stage Changed",
+  "deal.amount_changed": "Deal Amount Changed",
+  "deal.close_recorded": "Close Recorded",
+  "deal.commitment_voided": "Commitment Voided",
+  "deal.released": "Open Amount Released",
+};
+
+export function formatAuditActionLabel(action: string): string {
+  return Object.prototype.hasOwnProperty.call(AUDIT_ACTION_LABELS, action)
+    ? (AUDIT_ACTION_LABELS[action] as string)
+    : action;
+}
+
+/** Column names that can appear in `changed_fields` (funds, lp_institutions, lp_contacts, deals). */
+export const CHANGED_FIELD_LABELS: Record<string, string> = {
+  // shared
+  name: "Name",
+  status: "Status",
+  currency: "Currency",
+  archived_at: "Archive state",
+  created_at: "Created at",
+  organization_id: "Workspace",
+  // funds
+  strategy: "Strategy",
+  vintage_year: "Vintage year",
+  target_size_cents: "Target size",
+  hard_cap_cents: "Hard cap",
+  // lp_institutions
+  institution_type: "Institution type",
+  country_code: "Country",
+  mandate_strategies: "Mandate strategies",
+  check_size_currency: "Ticket currency",
+  check_size_min_cents: "Ticket minimum",
+  check_size_max_cents: "Ticket maximum",
+  // lp_contacts
+  full_name: "Name",
+  title: "Title",
+  email: "Email",
+  phone: "Phone",
+  is_primary: "Primary contact",
+  lp_institution_id: "LP institution",
+  // deals
+  stage: "Stage",
+  open_amount_cents: "Open amount",
+  fund_id: "Fund",
+};
+
+const MAX_CHANGED_FIELDS_SHOWN = 8;
+const MAX_CHIPS = 3;
+const MAX_CHIP_VALUE_LENGTH = 40;
+
+const changedFieldsSchema = z
+  .array(z.string().regex(/^[a-z][a-z0-9_]*$/))
+  .max(40);
+
+/** `some_unknown_col_id` -> `Some unknown col id`. Operates on validated snake_case names only. */
+function humanizeSnakeCase(value: string): string {
+  const spaced = value.replace(/_/g, " ").trim();
+  return spaced.length === 0 ? value : spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function shortenId(value: string): string {
+  return `${value.slice(0, 8)}…`;
+}
+
+const SENSITIVE_KEY_PATTERN =
+  /(email|phone|name|title|reason|note|address|comment|body|subject|token|secret)/i;
+
+function isChipKeyAllowed(key: string): boolean {
+  return (
+    /^[a-z][a-z0-9_]*$/.test(key) &&
+    key !== "changed_fields" &&
+    key !== "event_id" &&
+    !key.startsWith("previous_") &&
+    !key.endsWith("_cents") &&
+    !SENSITIVE_KEY_PATTERN.test(key)
+  );
+}
+
+function toChipValue(key: string, raw: string | number | boolean): string | null {
+  if (typeof raw === "string") {
+    if (raw.length === 0 || raw.includes("@")) return null;
+    if (UUID_PATTERN.test(raw)) return shortenId(raw);
+    if (key.endsWith("_id")) return raw.length > 12 ? shortenId(raw) : raw;
+    if (raw.length > MAX_CHIP_VALUE_LENGTH) return null;
+    return /^[a-z][a-z0-9_]*$/.test(raw) ? humanizeSnakeCase(raw) : raw;
+  }
+  return String(raw);
+}
+
+export interface AuditEntrySummary {
+  label: string;
+  /** Human column labels, deduped, stable order; may end with `+N more`. */
+  changedFields: string[];
+  /** At most 3 scalar, non-sensitive chips. `key` is already a human label. */
+  contextChips: { key: string; value: string }[];
+}
+
+export function summarizeAuditEntry(log: AuditLogDTO): AuditEntrySummary {
+  const metadata: Record<string, unknown> =
+    typeof log.metadata === "object" && log.metadata !== null ? log.metadata : {};
+
+  const parsedFields = changedFieldsSchema.safeParse(metadata["changed_fields"]);
+  const labels: string[] = [];
+  if (parsedFields.success) {
+    const seen = new Set<string>();
+    for (const column of parsedFields.data) {
+      const label = Object.prototype.hasOwnProperty.call(CHANGED_FIELD_LABELS, column)
+        ? (CHANGED_FIELD_LABELS[column] as string)
+        : humanizeSnakeCase(column);
+      if (!seen.has(label)) {
+        seen.add(label);
+        labels.push(label);
+      }
+    }
+  }
+  const changedFields =
+    labels.length > MAX_CHANGED_FIELDS_SHOWN
+      ? [
+          ...labels.slice(0, MAX_CHANGED_FIELDS_SHOWN),
+          `+${labels.length - MAX_CHANGED_FIELDS_SHOWN} more`,
+        ]
+      : labels;
+
+  const contextChips: { key: string; value: string }[] = [];
+  for (const [key, raw] of Object.entries(metadata)) {
+    if (contextChips.length >= MAX_CHIPS) break;
+    if (!isChipKeyAllowed(key)) continue;
+    if (typeof raw !== "string" && typeof raw !== "number" && typeof raw !== "boolean") continue;
+    if (typeof raw === "number" && !Number.isFinite(raw)) continue;
+    // The entity id is already shown in the Entity column.
+    if (log.entityId !== null && raw === log.entityId) continue;
+    const value = toChipValue(key, raw);
+    if (value === null) continue;
+    contextChips.push({ key: humanizeSnakeCase(key), value });
+  }
+
+  return { label: formatAuditActionLabel(log.action), changedFields, contextChips };
+}

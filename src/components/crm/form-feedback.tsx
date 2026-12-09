@@ -6,6 +6,7 @@ import { AlertCircle, CheckCircle2, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { CrmActionFailure } from "@/hooks/use-crm-action";
+import { pipelineErrorGuidance } from "@/lib/schemas/pipeline-ui";
 
 const FAILURE_COPY: Record<string, string> = {
   STALE_WRITE:
@@ -24,6 +25,13 @@ const FAILURE_COPY: Record<string, string> = {
     "Your role does not allow this action. Ask a GP Owner or GP Admin.",
   NOT_FOUND: "This record no longer exists or you no longer have access to it.",
 };
+
+/** Cycle 3 actions that can be blocked by the Cycle 4 pipeline guards: show the next step. */
+const PIPELINE_GUARD_CODES: readonly string[] = [
+  "HARD_CAP_BELOW_CLOSED",
+  "FUND_HAS_OPEN_PIPELINE",
+  "LP_HAS_OPEN_PIPELINE",
+];
 
 const RELOADABLE_CODES: readonly string[] = [
   "STALE_WRITE",
@@ -49,6 +57,9 @@ export function FormAlert({
   }
 
   const code = failure.code ?? "";
+  const guardHint = PIPELINE_GUARD_CODES.includes(code)
+    ? pipelineErrorGuidance(code)
+    : null;
 
   return (
     <div
@@ -58,6 +69,11 @@ export function FormAlert({
       <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
       <span className="min-w-0 flex-1">
         {FAILURE_COPY[code] ?? failure.message}
+        {guardHint ? (
+          <span className="mt-0.5 block font-medium">
+            {guardHint.title}. {guardHint.hint}
+          </span>
+        ) : null}
       </span>
       {RELOADABLE_CODES.includes(code) ? (
         <Button

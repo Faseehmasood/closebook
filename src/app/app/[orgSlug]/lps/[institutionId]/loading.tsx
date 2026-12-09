@@ -10,6 +10,7 @@ export default function LpInstitutionLoading(): React.JSX.Element {
       <CrmHeaderSkeleton />
       <Skeleton className="h-36 w-full rounded-lg" />
       <CrmListSkeleton label="Loading LP institution..." />
+      <Skeleton className="h-28 w-full rounded-lg" />
     </div>
   );
 }

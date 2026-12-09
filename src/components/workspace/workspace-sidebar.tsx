@@ -39,7 +39,6 @@ interface UpcomingNavItem {
 }
 
 const UPCOMING_NAV_ITEMS: readonly UpcomingNavItem[] = [
-  { label: "Capital Pipeline", cycle: "Cycle 4", icon: Kanban },
   { label: "Virtual Data Room", cycle: "Cycle 5", icon: FolderLock },
   { label: "AI Intelligence", cycle: "Cycle 7", icon: Bot },
   { label: "Roadshows", cycle: "Cycle 8", icon: CalendarRange },
@@ -51,6 +50,7 @@ function crmNavItems(
   return [
     { label: "Funds", href: `/app/${orgSlug}/funds`, icon: Briefcase },
     { label: "LP Directory", href: `/app/${orgSlug}/lps`, icon: Users },
+    { label: "Capital Pipeline", href: `/app/${orgSlug}/pipeline`, icon: Kanban },
   ];
 }
 

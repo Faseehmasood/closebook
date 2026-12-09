@@ -15,17 +15,21 @@ import {
   CrmAccessRestricted,
   SandboxReadOnlyBanner,
 } from "@/components/crm/notices";
+import { LpPipelineSection } from "@/components/pipeline/lp-pipeline-section";
+import { LpPipelineSectionSkeleton } from "@/components/pipeline/pipeline-skeletons";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   formatExactCurrencyFromCents,
   type SupportedCurrency,
 } from "@/lib/schemas/common";
+import type { LpInstitutionDTO } from "@/lib/schemas/crm";
 import {
   getCrmCapabilities,
   getLpInstitutionDetail,
 } from "@/lib/services/lp-directory";
 import { getWorkspaceContextBySlug } from "@/lib/services/organizations";
+import { listLpDeals, type LpDealsResult } from "@/lib/services/pipeline";
 
 export const metadata: Metadata = {
   title: "LP Institution",
@@ -39,6 +43,36 @@ function formatBound(
   return cents === null || currency === null
     ? "Not disclosed"
     : `${formatExactCurrencyFromCents(cents, currency)} ${currency}`;
+}
+
+async function LpPipelineResults({
+  orgSlug,
+  organizationId,
+  institution,
+}: {
+  orgSlug: string;
+  organizationId: string;
+  institution: LpInstitutionDTO;
+}): Promise<React.JSX.Element> {
+  let result: LpDealsResult;
+  try {
+    result = await listLpDeals(organizationId, institution.id);
+  } catch {
+    // The service already threw a generic message; degrade only this section so the
+    // institution, its controls and contacts stay usable.
+    return (
+      <LpPipelineSection orgSlug={orgSlug} institution={institution} deals={[]} loadFailed />
+    );
+  }
+  return (
+    <LpPipelineSection
+      orgSlug={orgSlug}
+      institution={institution}
+      deals={result.deals}
+      dealsTruncated={result.truncated}
+      droppedRowCount={result.droppedRowCount}
+    />
+  );
 }
 
 export default async function LpInstitutionPage({
@@ -164,6 +198,17 @@ export default async function LpInstitutionPage({
         detail={detail}
         capabilities={capabilities}
       />
+
+      <React.Suspense
+        key={`pipeline-${institution.id}`}
+        fallback={<LpPipelineSectionSkeleton />}
+      >
+        <LpPipelineResults
+          orgSlug={organization.slug}
+          organizationId={organization.id}
+          institution={institution}
+        />
+      </React.Suspense>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 3 closed. Cycle 2 (`20261203000001`) and Cycle 3 (`20261208000001`) migrations are applied to `closebook-dev`, without seed data; hosted catalog results are in §9.6 and browser QA in §9.7. CRM schemas/services/actions, `188` Vitest tests in `20` files. Security audit: PASS; its 4 LOW items are fixed (§9.3). Cycle 2 is committed; its follow-ups are in §7.
+> **Current State:** Cycle 4 (Phase 1 backend committed `5436187`, Phase 2 UI and docs uncommitted on `cycle-4-capital-pipeline`) is awaiting review: see §10. Cycle 2 (`20261203000001`) and Cycle 3 (`20261208000001`) migrations are applied to `closebook-dev`, without seed data; the Cycle 4 migration `20261209000001` is NOT applied anywhere. Hosted catalog results are in §9.6 and browser QA in §9.7. `338` Vitest tests in `31` files (sequential run; see §10.6). Cycle 3 audit: PASS, its 4 LOW items fixed (§9.3). Cycle 2 follow-ups are in §7.
 
 ---
 
@@ -39,7 +39,7 @@
 
 1. **Identity & Multi-Tenancy (Cycle 2, done):** `organizations`, `organization_members`, `organization_invitations`, `audit_logs`. One migration, RLS enabled in the creating migration. Dropped redundant indexes are covered by leading columns of `UNIQUE(organization_id, user_id)`, `idx_organization_members_user_status_org`, `idx_audit_logs_org_created_at_desc`, and `UNIQUE(organization_id, email)`.
 2. **Funds & LP CRM (Cycle 3, done):** `funds`, `lp_institutions`, `lp_contacts` (§9)
-3. **Pipeline & Commitments (Cycle 4):** `deals`, `deal_commitments`, `deal_stage_events`
+3. **Pipeline & Commitments (Cycle 4, built, migration not applied):** `deals`, `deal_commitments`, `deal_stage_events` (§10)
 4. **Virtual Data Room (Cycle 5):** `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs` + Private Storage bucket `vdr-documents`
 5. **Communications & Sync (Cycle 6):** `webhook_events`, `communications`, `communication_participants`
 6. **AI Deal Intelligence (Cycle 7):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed')`)
@@ -81,6 +81,9 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 | `funds` | `organization_id` | `owner`, `admin`, `deal_lead` | `owner`, `admin` (non-sandbox) | `owner`, `admin` (non-sandbox) | No grant, no policy | `currency` immutable; archive = `status='archived'` (read-only until restored) | 3 |
 | `lp_institutions` | `organization_id` | `owner`, `admin`, `deal_lead` | same three (non-sandbox) | same three; archive/unarchive `owner`/`admin` only | No grant, no policy | Archived rows read-only; unarchive may rename in the same UPDATE | 3 |
 | `lp_contacts` | `organization_id` | `owner`, `admin`, `deal_lead` | same three (non-sandbox) | same three; archive/unarchive `owner`/`admin` only | `owner`, `admin` | Composite FK; one active primary; unarchive may change email; read-only under an archived institution | 3 |
+| `deals` | `organization_id` | `owner`, `admin`, `deal_lead` | None directly: RPCs `create_deal`, `move_deal_stage` (`owner`, `admin`, `deal_lead`; reopening a `closed` deal `owner`/`admin` only) | None directly (RPCs) | No grant, no policy | One deal per org + fund + LP; guard trigger (immutability, sandbox, archived parents, reopen); stage/amount CHECK | 4 |
+| `deal_commitments` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `record_deal_close` only (`owner`, `admin`); direct INSERT blocked for every session unless the close core flag is on | RPC `void_deal_commitment` (`owner`, `admin`) sets the one-way void columns only | No grant, no policy | Append-only; `trg_20_hard_cap`; partial unique live close per deal; `client_request_id` idempotency | 4 |
+| `deal_stage_events` | `organization_id` | `owner`, `admin`, `deal_lead` | Written by the RPCs only | Never (trigger) | Never while the org exists (trigger) | Composite FK `(organization_id, deal_id, commitment_id)` | 4 |
 
 ---
 
@@ -99,7 +102,8 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 - [x] `centsSchema` rejects IEEE-754 `-0`/floats; `formatInstitutionalUtcDate` rejects timezone-less date-time strings.
 - [x] *(Cycle 2)* Every Cycle 2 table has `organization_id`, indexes, `ENABLE ROW LEVEL SECURITY`, `(SELECT auth.uid())`, `BEFORE UPDATE` triggers, and cross-tenant PGlite RLS tests.
 - [x] *(Cycle 3)* Done for `funds`, `lp_institutions`, `lp_contacts`.
-- [ ] *(Cycle 4+)* Repeat for every new tenant table.
+- [x] *(Cycle 4)* Done for `deals`, `deal_commitments`, `deal_stage_events` (migration not yet applied).
+- [ ] *(Cycle 5+)* Repeat for every new tenant table.
 
 ---
 
@@ -163,7 +167,7 @@ Other environments (staging, preview, teammates' local setups) are unverified. N
 - Trusted seed session = `session_user` postgres/supabase_admin, no role switch, no JWT claims, no `auth.uid()`.
 - Audit metadata for institutions and contacts holds only IDs and `changed_fields`.
 - **Any future `SECURITY DEFINER` writer to CRM tables must do its own authorization**: the guard's outsider early return trusts the `role` setting. Future FKs to contacts must use `ON DELETE SET NULL (column)`, never plain `SET NULL` on a composite key.
-- Seeding writes audit rows (no actor), which push older seeded entries out of the latest-50 audit view.
+- Seeding writes audit rows (no actor), which push older seeded entries out of the audit view. The workspace overview loads the latest **30** events (`listOrganizationAuditLogs(orgId, 30)`; the service default is 50 and its maximum 200).
 - Deviations accepted by the audit: one-primary index is `(organization_id, lp_institution_id)` (a narrower one leaked a `23505` oracle); extra `trg_30`; `23503` maps to `NOT_FOUND`; unknown unique constraint maps to `CONSTRAINT_VIOLATION`.
 
 ### 9.3 LOW findings from the Cycle 3 audit (all fixed; focused review PASS)
@@ -225,9 +229,9 @@ Read-only catalog queries on PostgreSQL 17.12 (UTF8) for the Cycle 3 objects. Th
 
 ---
 
-## 10. Cycle 4 Phase 1 — Pipeline backend (local checkpoint; migration `20261209000001` NOT applied anywhere)
+## 10. Cycle 4 — Capital Pipeline (Phase 1 backend committed `5436187`; Phase 2 UI uncommitted; migration `20261209000001` NOT applied anywhere)
 
-Backend only; screens, the audit-log UI follow-up and the full Step 6 docs refresh belong to Phase 2.
+### 10.1 Phase 1 backend
 
 - **Tables:** `deals` (one per org + fund + LP), `deal_commitments` (append-only closed money), `deal_stage_events` (append-only history). Amounts are BIGINT cents in the fund's currency (no currency column). SELECT for owner/admin/deal_lead only; no write grants, so every write goes through `SECURITY DEFINER` RPCs (`search_path = ''`, EXECUTE to `authenticated` only) that check uid, active membership role and sandbox before any row lookup.
 - **Roles:** `deal_lead` may create and move deals through `hard_circle`. Only active owner/admin may record a close, void, release, or reopen a `closed` deal (F5, enforced in the RPC and in the deals guard trigger). Closes need a `raising` fund; void needs a `raising` fund (reopen a closed fund first).
@@ -235,4 +239,28 @@ Backend only; screens, the audit-log UI follow-up and the full Step 6 docs refre
 - **Retry contract (F4):** reuse the SAME `clientRequestId` for retries of one close submission; use a FRESH id for each new close. A replay after the commitment was voided returns it with `replayed = true` and `voidedAt` set and changes nothing; the UI must show the voided state, never "closed".
 - **Hard cap:** closes/voids/releases lock the fund `FOR NO KEY UPDATE` (order fund, institution, deal); create/move take the fund `FOR SHARE`; `trg_20_hard_cap` re-sums live closed money under the fund lock; fund edits that lower the cap below closed money, or close/archive a fund with open amounts, are rejected by `trg_25_pipeline_guard`.
 - **F1 status: NOT RUN.** No disposable PostgreSQL exists on the dev machine. The runbook is `tests/rls/concurrency/README.md` (two simultaneous closes against one cap; close vs cap edit in both orders). Single-connection PGlite cannot prove lock waits, the cap race or deadlock freedom.
-- **Also unverified:** real PostgREST argument typing (`smallint`, `date`, null amount) and the `lp_institutions!deals_lp_institution_fk` embed hint; behaviour on hosted Supabase.
+- **Also unverified:** real PostgREST argument typing (`smallint`, `date`, null amount) and the `lp_institutions!deals_lp_institution_fk` embed hint (also used by `listLpDeals`); behaviour on hosted Supabase.
+
+### 10.2 Phase 2 backend support (no migration)
+- `formatInstitutionalUtcDateTime` in `src/lib/schemas/common.ts`: `Mar 15, 2026, 14:30 UTC` (24 h, minutes). Same strict parser as the date formatter; timezone-less and date-only input throw.
+- `src/lib/schemas/audit-display.ts`: audit labels (including all six `deal.*` actions, `deal.amount_changed` among them), `changed_fields` humanized from column names only (Zod-validated, never values), context chips that exclude PII-like keys, `*_cents`, `previous_*` and full UUIDs. Cycle 3 fund audit rows still store name and amounts in metadata; the UI deliberately never shows them.
+- `src/lib/schemas/pipeline-ui.ts`: pure move-target and action rules mirroring the database, `interpretCloseResult`, the close-attempt helpers (`closeFingerprint`, `resolveCloseAttempt`, `resetCloseAttempt`), error guidance copy, percent and hard-cap headroom helpers.
+- `src/lib/services/pipeline.ts`: `listLpDeals`, `listPipelineFunds` (cap 200), `getPipelineFund`, `listPipelineLpOptions`.
+  - `getPipelineFund(orgId, fundId)`: one fund by `organization_id` + `id` via `maybeSingle()`, cookie-bound client and RLS like every reader; `null` for bad ids or no visible row, generic throw on query error or invalid row. Used by the deal detail page instead of searching the capped picker list.
+  - `listLpDeals` now returns `{ deals, truncated, droppedRowCount }` (`LpDealsResult`). Deals and each deal's embedded ledger are fetched one row past their bound (201) to DETECT truncation; each `LpDealDTO` carries `ledgerComplete` (false if its ledger was truncated or a row failed validation).
+  - `DealDetailDTO`: `listsTruncated` is replaced by `commitmentsTruncated`, `eventsTruncated` and `ledgerComplete` (ledger fully returned and validated).
+- `getMoveTargets` / `deriveDealActions` take optional `ledgerComplete`. When `false` and no live close was SEEN on a `hard_circle` or `closed` deal, only targets valid in both cases are returned (the only stages that can hold live closes).
+
+### 10.3 Audit-log UI follow-up (closed in Phase 2)
+`changed_fields` and the full `created_at` were already stored, so no migration was needed. The ledger now shows "Changed: ..." labels and a UTC date+time. Entries without `changed_fields` (created/deleted) show context chips only.
+
+### 10.4 Close retry contract (F4, enforced in the UI)
+The dialog generates `crypto.randomUUID()` only inside client event handlers. A retry of the same close attempt reuses the id; changing the payload or reopening the dialog gets a fresh id. A `replayed: true` result with `commitment.voidedAt` set is shown as "already voided, nothing changed", never as a close. Tests in `tests/ui/pipeline-dialogs.test.ts` drive the dialog's real submit handler (`submitRecordClose` + `runPipelineSubmit`) with a mocked `recordDealCloseAction`: unchanged retry after a network error or server rejection reuses the id, any changed field or a new dialog gets a fresh id, a double click while pending sends one request, and repeated Escape while saving keeps the attempt and its result.
+
+### 10.5 Seed rule (F3)
+Seeds must record closed money with `private.seed_record_deal_close(...)` in a trusted session. Direct inserts into `deal_commitments` are rejected for every session.
+
+### 10.6 Verification status
+- Gates on the Phase 2 tree after the review fixes: `npx tsc --noEmit` 0, `npm run lint` 0, `npm run build` 0 (local-only placeholder env set in the process, so `.env.local` values were not used), plain `npx vitest run` 0 with 364 tests in 32 files, and `npx vitest run --no-file-parallelism` 0 with 364 tests in 32 files (C: had about 6 GB free). Focused security/QA review of these fixes: PASS; two of its LOW items fixed (attempt stored only when actually sent; refresh assertions added); one LOW stays open: a request that never settles keeps the close dialog locked until reload (no client timeout yet). Earlier, before these fixes, plain runs had crashed with the known `Channel closed` worker error while C: had under 1 GB free (open LOW 9 in §7).
+- **F1 two-connection concurrency check: NOT RUN** (no disposable PostgreSQL available; runbook `tests/rls/concurrency/README.md`). Still pending with it: cap race between simultaneous closes, close vs cap edit, close vs fund close, move vs LP archive, duplicate-request race, lock-order deadlock freedom.
+- Not verified: the pipeline screens were never opened in a real browser (native `<dialog>` focus/Escape including the repeated-Escape re-open, menu keyboard handling, screen-reader stage counts, contrast), Server Action round trips (tests mock them), PostgREST behaviour of the per-parent embedded `limit` used for ledger truncation detection, and the migration on any real database.
