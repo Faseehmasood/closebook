@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 4 (Phase 1 backend committed `5436187`, Phase 2 UI and docs uncommitted on `cycle-4-capital-pipeline`) is awaiting review: see §10. Cycle 2 (`20261203000001`) and Cycle 3 (`20261208000001`) migrations are applied to `closebook-dev`, without seed data; the Cycle 4 migration `20261209000001` is NOT applied anywhere. Hosted catalog results are in §9.6 and browser QA in §9.7. `338` Vitest tests in `31` files (sequential run; see §10.6). Cycle 3 audit: PASS, its 4 LOW items fixed (§9.3). Cycle 2 follow-ups are in §7.
+> **Current State:** Cycle 4 (Phase 1 backend `5436187`, Phase 2 UI `ed0df5a` on `cycle-4-capital-pipeline`) is in PR review: see §10. All three migrations (`20261203000001`, `20261208000001`, `20261209000001`) are applied to `closebook-dev`, without seed data. Hosted catalog results: Cycle 3 in §9.6, Cycle 4 in §10.7; browser QA: Cycle 3 in §9.7, Cycle 4 Owner in §10.8. `364` Vitest tests in `32` files (default and sequential runs; see §10.6). Cycle 3 audit: PASS, its 4 LOW items fixed (§9.3). Cycle 2 follow-ups are in §7.
 
 ---
 
@@ -39,7 +39,7 @@
 
 1. **Identity & Multi-Tenancy (Cycle 2, done):** `organizations`, `organization_members`, `organization_invitations`, `audit_logs`. One migration, RLS enabled in the creating migration. Dropped redundant indexes are covered by leading columns of `UNIQUE(organization_id, user_id)`, `idx_organization_members_user_status_org`, `idx_audit_logs_org_created_at_desc`, and `UNIQUE(organization_id, email)`.
 2. **Funds & LP CRM (Cycle 3, done):** `funds`, `lp_institutions`, `lp_contacts` (§9)
-3. **Pipeline & Commitments (Cycle 4, built, migration not applied):** `deals`, `deal_commitments`, `deal_stage_events` (§10)
+3. **Pipeline & Commitments (Cycle 4, built, migration applied to `closebook-dev`):** `deals`, `deal_commitments`, `deal_stage_events` (§10)
 4. **Virtual Data Room (Cycle 5):** `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs` + Private Storage bucket `vdr-documents`
 5. **Communications & Sync (Cycle 6):** `webhook_events`, `communications`, `communication_participants`
 6. **AI Deal Intelligence (Cycle 7):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed')`)
@@ -229,7 +229,7 @@ Read-only catalog queries on PostgreSQL 17.12 (UTF8) for the Cycle 3 objects. Th
 
 ---
 
-## 10. Cycle 4 — Capital Pipeline (Phase 1 backend committed `5436187`; Phase 2 UI uncommitted; migration `20261209000001` NOT applied anywhere)
+## 10. Cycle 4 — Capital Pipeline (Phase 1 backend `5436187`; Phase 2 UI `ed0df5a`; migration `20261209000001` applied to `closebook-dev`)
 
 ### 10.1 Phase 1 backend
 
@@ -239,7 +239,7 @@ Read-only catalog queries on PostgreSQL 17.12 (UTF8) for the Cycle 3 objects. Th
 - **Retry contract (F4):** reuse the SAME `clientRequestId` for retries of one close submission; use a FRESH id for each new close. A replay after the commitment was voided returns it with `replayed = true` and `voidedAt` set and changes nothing; the UI must show the voided state, never "closed".
 - **Hard cap:** closes/voids/releases lock the fund `FOR NO KEY UPDATE` (order fund, institution, deal); create/move take the fund `FOR SHARE`; `trg_20_hard_cap` re-sums live closed money under the fund lock; fund edits that lower the cap below closed money, or close/archive a fund with open amounts, are rejected by `trg_25_pipeline_guard`.
 - **F1 status: NOT RUN.** No disposable PostgreSQL exists on the dev machine. The runbook is `tests/rls/concurrency/README.md` (two simultaneous closes against one cap; close vs cap edit in both orders). Single-connection PGlite cannot prove lock waits, the cap race or deadlock freedom.
-- **Also unverified:** real PostgREST argument typing (`smallint`, `date`, null amount) and the `lp_institutions!deals_lp_institution_fk` embed hint (also used by `listLpDeals`); behaviour on hosted Supabase.
+- **Hosted behaviour:** the Owner walkthrough in §10.8 exercised create, move, amount edit, close and void through the real RPCs and the `lp_institutions!deals_lp_institution_fk` embed on `closebook-dev`. Still unverified: other roles on hosted, and high-volume reads (§10.6).
 
 ### 10.2 Phase 2 backend support (no migration)
 - `formatInstitutionalUtcDateTime` in `src/lib/schemas/common.ts`: `Mar 15, 2026, 14:30 UTC` (24 h, minutes). Same strict parser as the date formatter; timezone-less and date-only input throw.
@@ -261,6 +261,35 @@ The dialog generates `crypto.randomUUID()` only inside client event handlers. A 
 Seeds must record closed money with `private.seed_record_deal_close(...)` in a trusted session. Direct inserts into `deal_commitments` are rejected for every session.
 
 ### 10.6 Verification status
-- Gates on the Phase 2 tree after the review fixes: `npx tsc --noEmit` 0, `npm run lint` 0, `npm run build` 0 (local-only placeholder env set in the process, so `.env.local` values were not used), plain `npx vitest run` 0 with 364 tests in 32 files, and `npx vitest run --no-file-parallelism` 0 with 364 tests in 32 files (C: had about 6 GB free). Focused security/QA review of these fixes: PASS; two of its LOW items fixed (attempt stored only when actually sent; refresh assertions added); one LOW stays open: a request that never settles keeps the close dialog locked until reload (no client timeout yet). Earlier, before these fixes, plain runs had crashed with the known `Channel closed` worker error while C: had under 1 GB free (open LOW 9 in §7).
+- Gates on the Phase 2 tree after the review fixes: `npx tsc --noEmit` 0, `npm run lint` 0, `npm run build` 0 (local-only placeholder env set in the process, so `.env.local` values were not used), plain `npx vitest run` 0 with 364 tests in 32 files, and `npx vitest run --no-file-parallelism` 0 with 364 tests in 32 files (C: had about 6 GB free). Focused security/QA review of these fixes: PASS; two of its LOW items fixed (attempt stored only when actually sent; refresh assertions added); one LOW stays open and is deferred: a request that never settles keeps the close dialog locked until reload (no client timeout yet). Earlier, before these fixes, plain runs had crashed with the known `Channel closed` worker error while C: had under 1 GB free (open LOW 9 in §7).
 - **F1 two-connection concurrency check: NOT RUN** (no disposable PostgreSQL available; runbook `tests/rls/concurrency/README.md`). Still pending with it: cap race between simultaneous closes, close vs cap edit, close vs fund close, move vs LP archive, duplicate-request race, lock-order deadlock freedom.
-- Not verified: the pipeline screens were never opened in a real browser (native `<dialog>` focus/Escape including the repeated-Escape re-open, menu keyboard handling, screen-reader stage counts, contrast), Server Action round trips (tests mock them), PostgREST behaviour of the per-parent embedded `limit` used for ledger truncation detection, and the migration on any real database.
+- **Still pending (not verified by automated tests, catalog checks or the Owner walkthrough):**
+  - Cycle 4 browser checks for Deal Lead, External LP and the sandbox workspace.
+  - Repeated Escape while saving (the dialog re-open), keyboard-only use of dialogs and the "Move to..." menu, screen-reader output (including board stage counts), contrast.
+  - High-volume data: partial-total labels and withheld actions with more than 200 ledger rows per deal or 1000 per fund, and PostgREST's per-parent embedded `limit` used for truncation detection.
+  - Retry/idempotency and concurrency on hosted: the single throttled Save in §10.8 completed once and verifies neither.
+- **Deferred (optional):** a ~30 s client timeout so a request that never settles does not lock the close dialog until reload.
+
+### 10.7 Hosted migration and catalog results (`closebook-dev`, ref `apyrbibwovzhpvviagqm`)
+`npx supabase db push --dry-run` listed only `20261209000001_pipeline_commitments.sql`; `npx supabase db push` (no `--include-seed`, CLI v2.108.0) applied it. `npx supabase migration list` then showed all three versions in both Local and Remote (it compares version numbers, not file content). Read-only catalog queries via `supabase db query --linked` (configuration only, not behaviour):
+
+| Check | Result |
+| :--- | :--- |
+| Tables | `deals`, `deal_commitments`, `deal_stage_events` exist, owner `postgres`, 0 rows right after the apply |
+| RLS | Enabled (not forced) on all three; one SELECT policy each, `TO authenticated`, `auth.uid()` wrapped in a subselect |
+| Table privileges | `authenticated`: SELECT only; `anon`, `service_role`, PUBLIC: none; no column-level grants |
+| 6 public RPCs | EXECUTE for `authenticated` only; `search_path=""`; 5 write RPCs `SECURITY DEFINER`, `fund_pipeline_summary` `SECURITY INVOKER`; owner `postgres` |
+| 13 private pipeline functions | No EXECUTE for any role; `search_path=""`; definer/invoker as in the migration |
+| Triggers | All 7 from the migration present and enabled (`trg_10_guard` x3, `trg_20_hard_cap`, `trg_40_audit`, `trg_25_pipeline_guard` on `funds` and `lp_institutions`) |
+
+### 10.8 Owner browser QA on hosted (performed and reported by the user)
+Workspace **Alpha_50% Capital**, fund **QA Test Fund I**, role Owner. These are observations, not automated evidence. The QA records were left in place on `closebook-dev`.
+- **Board and table:** both views rendered the fund's deals; stage moves and open-amount changes were applied from the UI.
+- **Close guard:** with the fund in Planning, recording a close was not available; after switching the fund to Raising it was.
+- **Close:** a $15M hard-circle deal recorded a $5M close, leaving **$5M closed + $10M open**; the values persisted after a page reload.
+- **Void:** voiding that close returned the deal to **$15M open + $0 closed**; the voided ledger entry stayed visible (retained, not counted).
+- **LP detail:** the institution's Pipeline section showed the deal read-only.
+- **Audit log:** pipeline events showed readable action labels and UTC timestamps.
+- **Console:** the browser console was checked during the walkthrough (user-reported).
+- **Fund archive guard:** archiving QA Test Fund I while it held open pipeline was refused. The archive message wording is duplicated: **cosmetic**, not fixed.
+- **Throttled Save:** one Save under network throttling completed once. This is NOT evidence for retry, idempotency or concurrency behaviour.
