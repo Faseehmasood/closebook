@@ -5,6 +5,7 @@ import {
   formatCompactCurrencyFromCents,
   formatExactCurrencyFromCents,
   formatInstitutionalUtcDate,
+  formatInstitutionalUtcDateTime,
   orgSlugSchema,
   type SupportedCurrency,
   uuidSchema,
@@ -193,5 +194,54 @@ describe("formatInstitutionalUtcDate", () => {
     expect(() =>
       formatInstitutionalUtcDate("2026-03-15T14:30:00+05:60"),
     ).toThrow(/Invalid ISO timestamp/);
+  });
+});
+
+describe("formatInstitutionalUtcDateTime", () => {
+  it("renders 24h minute-precision UTC", () => {
+    expect(formatInstitutionalUtcDateTime("2026-03-15T14:30:59.999Z")).toBe("Mar 15, 2026, 14:30 UTC");
+    expect(formatInstitutionalUtcDateTime("2026-01-05T00:00:00z")).toBe("Jan 05, 2026, 00:00 UTC");
+    expect(formatInstitutionalUtcDateTime("  2026-03-15T09:05:00Z ")).toBe("Mar 15, 2026, 09:05 UTC");
+  });
+
+  it("parses PostgreSQL microsecond TIMESTAMPTZ strings", () => {
+    expect(formatInstitutionalUtcDateTime("2026-12-09 14:41:29.083512+00")).toBe("Dec 09, 2026, 14:41 UTC");
+    expect(formatInstitutionalUtcDateTime("2026-12-09T14:41:29.083+00:00")).toBe("Dec 09, 2026, 14:41 UTC");
+  });
+
+  it("shifts offsets to UTC and rolls the day boundary", () => {
+    expect(formatInstitutionalUtcDateTime("2026-03-15T19:30:00+05:00")).toBe("Mar 15, 2026, 14:30 UTC");
+    expect(formatInstitutionalUtcDateTime("2026-03-15T01:30:00+05:00")).toBe("Mar 14, 2026, 20:30 UTC");
+    expect(formatInstitutionalUtcDateTime("2026-03-15T23:30:00-05:00")).toBe("Mar 16, 2026, 04:30 UTC");
+    expect(formatInstitutionalUtcDateTime("2026-03-15T23:30:00-0530")).toBe("Mar 16, 2026, 05:00 UTC");
+    expect(formatInstitutionalUtcDateTime("2026-12-31T23:59:00-01:00")).toBe("Jan 01, 2027, 00:59 UTC");
+  });
+
+  it("handles leap days", () => {
+    expect(formatInstitutionalUtcDateTime("2028-02-29T12:00:00Z")).toBe("Feb 29, 2028, 12:00 UTC");
+    expect(formatInstitutionalUtcDateTime("2028-02-29T23:30:00-01:00")).toBe("Mar 01, 2028, 00:30 UTC");
+    expect(() => formatInstitutionalUtcDateTime("2026-02-29T12:00:00Z")).toThrow(/Invalid ISO timestamp/);
+  });
+
+  it("rejects timezone-less, date-only, impossible and garbage input", () => {
+    for (const bad of [
+      "2026-03-15T01:30:00",
+      "2026-03-15 01:30:00",
+      "2026-03-15",
+      "",
+      "March 15, 2026",
+      "2026-13-01T00:00:00Z",
+      "2026-04-31T00:00:00Z",
+      "2026-03-15T24:00:00Z",
+      "2026-03-15T12:60:00Z",
+      "2026-03-15T12:00:00+24:00",
+    ]) {
+      expect(() => formatInstitutionalUtcDateTime(bad), bad).toThrow(/Invalid ISO timestamp/);
+    }
+  });
+
+  it("leaves the date-only formatter behavior unchanged", () => {
+    expect(formatInstitutionalUtcDate("2026-09-30")).toBe("Sep 30, 2026 UTC");
+    expect(formatInstitutionalUtcDate("2026-03-15T23:30:00-05:00")).toBe("Mar 16, 2026 UTC");
   });
 });

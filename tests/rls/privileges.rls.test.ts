@@ -103,6 +103,9 @@ describe("Cycle 2 Retry 1: privileges hold under Supabase-style DEFAULT PRIVILEG
     const byName = Object.fromEntries(tables.rows.map((r) => [r.relname, r]));
     expect(Object.keys(byName).sort()).toEqual([
       "audit_logs",
+      "deal_commitments",
+      "deal_stage_events",
+      "deals",
       "funds",
       "lp_contacts",
       "lp_institutions",

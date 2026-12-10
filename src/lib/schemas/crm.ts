@@ -94,7 +94,8 @@ export function centsToMajorUnitsString(cents: number): string {
 const MONEY_MESSAGE =
   "Enter a positive amount with at most 2 decimals, for example 2,500,000";
 
-const majorUnitsToCentsSchema = z
+/** Major-units string -> integer cents (shared with the Cycle 4 pipeline schemas). */
+export const majorUnitsToCentsSchema = z
   .string({ required_error: "Amount is required", invalid_type_error: MONEY_MESSAGE })
   .transform((value, ctx): number => {
     const cents = parseMajorUnitsToCents(value);
@@ -723,4 +724,10 @@ export type CrmErrorCode =
   | "ARCHIVED_RECORD"
   | "CONFLICT_RETRY"
   | "CONSTRAINT_VIOLATION"
+  /** Cycle 4: closing/archiving a fund while deals still carry an open amount. */
+  | "FUND_HAS_OPEN_PIPELINE"
+  /** Cycle 4: archiving an institution while deals still carry an open amount. */
+  | "LP_HAS_OPEN_PIPELINE"
+  /** Cycle 4: lowering a fund hard cap below the money already closed. */
+  | "HARD_CAP_BELOW_CLOSED"
   | "OPERATION_FAILED";

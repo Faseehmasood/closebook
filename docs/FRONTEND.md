@@ -1,6 +1,7 @@
 # Closebook — Frontend & App Router Guide (`docs/FRONTEND.md`)
 
 > **Primary Owner:** `ui-builder` (Updated by Orchestrator in Step 6 of every cycle).
+> **Cycle 4 status:** pipeline screens and the audit-log UI follow-up are committed on `cycle-4-capital-pipeline` (`ed0df5a`, in PR review); Owner browser QA on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §10.8); other roles pending: see §1.3.
 > **Current State:** Cycle 3 is committed on `main` and its migration is applied to `closebook-dev`, without seed data — Cycle 2 auth/workspace UI plus Funds, LP Directory and LP detail screens (§1.2). Owner and Deal Lead flows were manually checked in the browser on the Alderbrook workspace (`docs/BACKEND.md` §9.7); unobserved checks remain pending (§9.4-9.5). Routes live under `src/app/app/[orgSlug]/**` (the `(workspace)` group in §2 was a plan only).
 
 ---
@@ -45,7 +46,27 @@
 
 Controls follow `getCrmCapabilities` (role + sandbox); the database stays the authority. `external_lp` sees an access-restricted state. The detail `not-found` page links to `/app` (it receives no org slug). Audit labels cover all CRM actions and `member.invitation_revoked`.
 
-**Known UI gaps:** the pending table caps at 200 rows with no truncation notice (`docs/BACKEND.md` §7); `member-directory-table` keeps `invited` status labels only to satisfy `Record<OrgMemberStatus, ...>` typing; no Playwright E2E yet (Cycle 8).
+### 1.3 Cycle 4 Additions (committed `ed0df5a`, in PR review; Owner browser QA reported, other roles pending)
+
+| Route / File | Boundary | Purpose |
+| :--- | :--- | :--- |
+| `/app/[orgSlug]/pipeline` (+ `loading`, `error`) | Server page | Fund picker (GET form), view toggle (links), summary cards in the fund currency (soft, hard remaining, closed, % of target, hard-cap headroom), stage-column board and table. `external_lp` restricted state. |
+| `/app/[orgSlug]/pipeline/deals/[dealId]` (+ `loading`, `error`, `not-found`) | Server page | Deal summary, stage event history, commitment ledger with live vs voided rows. The deal's fund is read directly with `getPipelineFund(orgId, fundId)` (never the capped picker list), so its name, status and role controls are correct beyond the first 200 funds. |
+| `/app/[orgSlug]/lps/[institutionId]` | Server section in its own `Suspense` | Read-only Pipeline section: this LP's deals in each fund's currency; the LP ticket range is reference only ("Different currency, not compared"). A failed pipeline read is caught and shown as a warning inside the section; the rest of the page stays usable. Deal-list truncation and dropped rows are warned. |
+| `src/components/pipeline/**`, `src/hooks/use-pipeline-action.ts`, `src/hooks/pipeline-action-runner.ts` | Client leaves + pure modules | One action host owns the active native `<dialog>` (create deal, move/update amount, record close, void, release); accessible "Move to..." menu (no drag-and-drop library); double-submit guard. Submit logic is React-free (`runPipelineSubmit`, `submitRecordClose` in `record-close-submit.ts`) so tests drive the real handler. |
+| `src/components/workspace/audit-log-table.tsx` | Server | Uses `summarizeAuditEntry`: "Changed: ..." field labels and UTC date+time; no PII values. |
+
+Controls follow `derivePipelineCapabilities` (Deal Lead through `hard_circle`; close, void, release and reopen for owner/admin only; sandbox read-only); the database stays the authority. **F4:** the close dialog creates `crypto.randomUUID()` only in submit handlers via `resolveCloseAttempt` (same id for retries of one close, fresh id for a new close); a replay of a voided commitment is shown as "already voided, nothing changed". The Cycle 3 fund/LP controls now show guidance for `HARD_CAP_BELOW_CLOSED`, `FUND_HAS_OPEN_PIPELINE` and `LP_HAS_OPEN_PIPELINE`.
+
+**Incomplete data (review fixes):** a truncated or partly invalid ledger (fund board, deal detail, each LP deal) sets `ledgerComplete = false`: the sum is labelled "Closed, partial" / "Closed, visible rows only (partial)" and shown as "At least ...", never "Closed to date"; `getMoveTargets` then offers only moves valid whether or not an unseen live close exists (a `closed` deal gets none; `hard_circle` keeps "Edit open amount"; release/void still need a SEEN live row). Board stage counts are announced as heading text ("Hard circle, 1 deal"); the visual badge is `aria-hidden`.
+
+**Escape while saving:** `ModalDialog` blocks Escape keydown and `cancel` while pending, and if the browser closes the `<dialog>` anyway (Chromium skips `cancel` on a repeated Escape) the `close` handler re-opens it instead of unmounting, so the pending attempt, its request id and its result survive.
+
+**Known UI gaps (Cycle 4):** the fund picker on `/pipeline` still lists the first 200 funds only (a deal's "Capital Pipeline" back link to a later fund falls back to the default fund); the LP detail Pipeline section refreshes via `router.refresh()` only (actions revalidate `/pipeline` and `/funds`); the fund archive guard message repeats its wording (cosmetic, observed in Owner QA). Close dialog timeout: deferred (optional).
+
+**Browser QA status (Cycle 4):** Owner walkthrough on hosted `closebook-dev` reported by the user (board/table, stage and amount changes, Planning-to-Raising close guard, close and void with persisted totals, LP detail, audit labels with UTC times, fund archive guard; details in `docs/BACKEND.md` §10.8). Still pending in a browser: Deal Lead, External LP and sandbox; repeated Escape while saving; keyboard-only dialogs and "Move to..." menu; screen-reader output (stage counts); contrast; high-volume partial totals.
+
+**Known UI gaps (Cycle 3):** the pending table caps at 200 rows with no truncation notice (`docs/BACKEND.md` §7); `member-directory-table` keeps `invited` status labels only to satisfy `Record<OrgMemberStatus, ...>` typing; no Playwright E2E yet (Cycle 8).
 
 ---
 

@@ -104,3 +104,33 @@ Owner submits the fund form -> `createFundAction` -> `createFundSchema.safeParse
 1. **Why is `lp_contacts` linked by `(organization_id, lp_institution_id)`?** FK checks bypass RLS, so a single-column FK would let one tenant link to another's institution. The composite key makes a foreign ID and a random ID fail the same way.
 2. **Why does `updateFundAction` filter on `row_version` instead of `updated_at`?** JavaScript dates keep milliseconds and Postgres microseconds, so a round-tripped timestamp would not match. An integer detects stale writes exactly; zero rows are then explained as stale, forbidden or missing.
 3. **Why do `deal_lead` archive limits live in a trigger and not the UI?** PostgREST exposes the table directly and `deal_lead` holds UPDATE on it, so only the database can stop them changing `archived_at`.
+
+---
+
+## Cycle 4 — Capital Pipeline & Commitments
+
+### 1. Key Trade-Offs (Option A vs Option B)
+- **Open amount on the deal plus an append-only closed ledger (A) vs every indication as a ledger row (B).** Chose A: money moves between exactly one open amount and the ledger, so buckets cannot overlap and totals are plain sums. Cost: soft/hard history lives in `deal_stage_events`.
+- **Definer RPCs (A) vs direct writes under RLS (B).** Chose A (the reverse of Cycle 3): a close touches three tables and must take locks and check the cap atomically. Cost: RLS no longer applies, so every RPC authorizes itself before any lookup.
+- **Amounts in the fund's currency only (A) vs LP-ticket currency (B).** Chose A: no FX source exists, so mixed currencies could not be summed. The LP ticket is shown as reference only.
+- **"Move to..." menu (A) vs drag-and-drop (B).** Chose A: no new dependency and keyboard-accessible; both call the same action.
+
+### 2. Reviewer Lessons — Mistakes Caught & Why They Matter
+1. **Event link checked only the organization (`LOW`):** a stage event could point at another deal's commitment. Now a composite FK includes `deal_id`; history is only worth something if each event points at the right money.
+2. **A trusted seed could make closed money and open amount disagree (`LOW`):** seeds now go through the same close core, and direct commitment inserts are rejected for everyone.
+3. **A deal lead could reopen an owner's closed deal (`LOW`, product rule):** reopening is now owner/admin only, enforced in the RPC and the guard trigger.
+4. **A retry after a void returns the voided row:** the UI must show the voided state, never "closed".
+5. **A confirm flag that only checked presence (`LOW`):** `-v confirm_disposable=no` still ran the destructive setup script; it now requires the value `yes`.
+6. **Phase 2 review: partial sums labelled as totals.** The LP section read deals and ledgers with a hard `limit` and no "+1" row, so truncation was invisible and a partial sum showed as "Closed to date". Readers now fetch one row past each bound, carry `ledgerComplete`, and the UI labels partial subtotals and withholds moves that depend on an unseen live close. Money shown as a total must actually be the total.
+7. **Phase 2 review: a fund looked up in a capped picker.** The deal page searched the first 200 funds for the deal's fund and degraded to read-only beyond that. It now reads the fund directly by `(organization_id, id)` under RLS. Never derive authorization-relevant state from a list that can be truncated.
+8. **Phase 2 review: idempotency tested only through a helper.** The close request-id rules are now tested by driving the dialog's real submit handler with a mocked Server Action (retry, changed payload, new dialog, double click, repeated Escape while saving).
+
+### 3. End-to-End Flow Trace (Record a Close)
+Owner opens the close dialog (attempt reset) -> submit handler (`submitRecordClose`) calls `resolveCloseAttempt` with `crypto.randomUUID()` -> `runPipelineSubmit` (in-flight guard) -> `recordDealCloseAction` -> `recordDealCloseSchema.safeParse` -> cookie-bound `rpc('record_deal_close')` -> the RPC checks uid, active role and sandbox, locks fund then LP then deal, replays a stored result for the same `client_request_id` -> moves cents from open amount to a ledger row -> `trg_20_hard_cap` re-sums closed money under the fund lock -> stage event and audit row -> `PipelineMutationDTO` -> `interpretCloseResult` -> `revalidatePath` and `router.refresh()`.
+
+**Observed on hosted `closebook-dev` (user-reported Owner QA):** on QA Test Fund I a $15M hard-circle deal recorded a $5M close ($5M closed + $10M open, persisted after reload); voiding it restored $15M open + $0 closed and kept the voided ledger row. One throttled Save completed once; that is not evidence of retry or concurrency behaviour (F1 two-connection check: NOT RUN).
+
+### 4. Interview Questions & Model Answers
+1. **How does the database keep the fund total under the hard cap when two admins close at once?** Closes lock the fund row `FOR NO KEY UPDATE`, so they run one after another; each re-reads the cap from that locked row and `trg_20_hard_cap` re-sums live closed money. The two-connection proof is still NOT RUN.
+2. **Why does `record_deal_close` take a `client_request_id` as well as `row_version`?** `row_version` rejects stale edits, but a retry after a lost response is stale too. The request id lets the server return the stored result (`replayed = true`) instead of an error or a duplicate.
+3. **Why can a `deal_lead` reach `hard_circle` but not close?** Hard-circle is pipeline intent; a close is a ledger entry that counts against the hard cap. The split lives in the RPCs and a guard trigger because PostgREST bypasses any UI hiding.
