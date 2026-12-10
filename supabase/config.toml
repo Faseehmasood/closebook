@@ -26,3 +26,8 @@ enable_signup = true
 enable_confirmations = true
 # An email change must be confirmed from both the old and the new address.
 double_confirm_changes = true
+
+# Cycle 5 VDR: the gateway must reject calls without a valid user JWT before the
+# function runs; the function verifies the caller again and re-checks access via RPC.
+[functions.vdr-access]
+verify_jwt = true
