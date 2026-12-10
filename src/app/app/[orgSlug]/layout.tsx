@@ -76,6 +76,7 @@ export default async function WorkspaceOrgLayout({
           orgSlug={context.organization.slug}
           pendingInvitationsCount={context.pendingInvitations.length}
           canViewCrm={canViewCrm}
+          role={context.currentMembership.role}
         />
 
         <main

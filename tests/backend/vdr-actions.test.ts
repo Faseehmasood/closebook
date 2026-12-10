@@ -58,7 +58,7 @@ function nextResponse(): Required<FakeResponse> {
 
 function fakeFrom(table: string): unknown {
   const builder: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "in", "order", "limit"]) {
+  for (const method of ["select", "eq", "in", "is", "order", "limit"]) {
     builder[method] = (...args: unknown[]) => {
       calls.push({ kind: "from", name: table, method, args });
       return builder;
@@ -309,15 +309,23 @@ describe("Cycle 5 VDR actions and services (mocked cookie-bound client)", () => 
     expect(await discardVdrVersionAction(ORG, VER)).toMatchObject({ success: false, code: "OPERATION_FAILED" });
   });
 
-  it("readers: explicit columns, bounded queries, batched current versions, LP list via RPC", async () => {
-    responses.push({ data: [{ ...documentRow, current_version_id: VER }] });
-    responses.push({ data: [{ ...versionRow, status: "available", finalized_at: TS, size_bytes: 2048 }] });
+  it("readers: explicit columns, bounded queries, embedded current version, LP list via RPC", async () => {
+    responses.push({
+      data: [
+        {
+          ...documentRow,
+          current_version_id: VER,
+          current_version: { ...versionRow, status: "available", finalized_at: TS, size_bytes: 2048 },
+        },
+      ],
+    });
+    responses.push({ data: [{ document_id: DOC, vdr_documents: { fund_id: FUND } }] });
     const list = await listVdrDocuments(ORG, FUND);
-    expect(list.items[0]).toMatchObject({ id: DOC, currentVersion: { id: VER, status: "available" } });
+    expect(list.items[0]).toMatchObject({ id: DOC, currentVersion: { id: VER, status: "available" }, activePermissionCount: 1 });
     const selects = calls.filter((c) => c.method === "select").map((c) => String(c.args[0]));
     expect(selects.every((s) => !s.includes("*") && !s.includes("storage_path"))).toBe(true);
-    expect(calls.find((c) => c.method === "in")?.args).toEqual(["id", [VER]]);
-    expect(calls.filter((c) => c.method === "limit").map((c) => c.args[0])).toEqual([501, 1]);
+    expect(calls.filter((c) => c.method === "in")).toEqual([]);
+    expect(calls.filter((c) => c.method === "limit").map((c) => c.args[0])).toEqual([501, 1000]);
 
     calls = [];
     responses.push({
@@ -333,7 +341,12 @@ describe("Cycle 5 VDR actions and services (mocked cookie-bound client)", () => 
     calls = [];
     responses.push({ data: null });
     expect(await getVdrDocumentDetail(ORG, DOC)).toBeNull();
-    expect(await listVdrDocuments(ORG, "bad")).toEqual({ items: [], truncated: false, droppedRowCount: 0 });
+    expect(await listVdrDocuments(ORG, "bad")).toEqual({
+      items: [],
+      truncated: false,
+      droppedRowCount: 0,
+      permissionCountsTruncated: false,
+    });
 
     responses.push({ error: { code: "XX000", message: "boom" } });
     await expect(listVdrDocuments(ORG, FUND)).rejects.toThrow("Unable to load documents.");

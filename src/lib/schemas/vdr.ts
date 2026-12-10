@@ -264,6 +264,22 @@ export const lpPortalLinkRowSchema = z.object({
   revoke_reason: vdrLinkRevokeReasonSchema.nullable(),
 });
 
+/** Minimal active-link projection used to exclude already-linked members org-wide. */
+export const activeLpPortalLinkRowSchema = z.object({
+  id: uuidSchema,
+  membership_id: uuidSchema,
+  user_id: uuidSchema,
+  lp_institution_id: uuidSchema,
+});
+
+/** Embedded parent document of a draft version (`!inner` embed; re-checked in TS). */
+export const vdrDraftParentDocumentSchema = z.object({
+  id: uuidSchema,
+  fund_id: uuidSchema,
+  archived_at: tsSchema.nullable(),
+  discarded_at: tsSchema.nullable(),
+});
+
 /** Explicit column lists (never `select('*')`; storage_path is deliberately excluded). */
 export const VDR_DOCUMENT_COLUMNS =
   "id, organization_id, fund_id, folder_id, title, internal_only, current_version_id, archived_at, discarded_at, row_version, created_by, created_at, updated_at";
@@ -275,6 +291,28 @@ export const VDR_PERMISSION_COLUMNS =
   "id, organization_id, document_id, lp_institution_id, granted_by, granted_at, revoked_at, revoke_reason";
 export const LP_PORTAL_LINK_COLUMNS =
   "id, organization_id, membership_id, user_id, lp_institution_id, granted_by, granted_at, revoked_at, revoke_reason";
+export const ACTIVE_LP_PORTAL_LINK_COLUMNS = "id, membership_id, user_id, lp_institution_id";
+/** Draft versions with their parent document embedded through the versions -> documents FK. */
+export const VDR_DRAFT_VERSION_COLUMNS = `${VDR_VERSION_COLUMNS}, vdr_documents!vdr_document_versions_document_fk!inner(id, fund_id, archived_at, discarded_at)`;
+/**
+ * Document list: each document with its current version embedded through the
+ * documents -> versions `vdr_documents_current_version_fk` (to-one). The hint is mandatory:
+ * `vdr_document_versions_document_fk` links the same two tables in the other direction.
+ */
+export const VDR_DOCUMENT_LIST_COLUMNS = `${VDR_DOCUMENT_COLUMNS}, current_version:vdr_document_versions!vdr_documents_current_version_fk(${VDR_VERSION_COLUMNS})`;
+/**
+ * Active-grant counting: one row per grant with its document's fund embedded through
+ * `vdr_permissions_document_fk` (`!inner`, so the fund filter on the embed filters grants).
+ */
+export const VDR_ACTIVE_PERMISSION_COUNT_COLUMNS =
+  "document_id, vdr_documents!vdr_permissions_document_fk!inner(fund_id)";
+/** Row shape of `VDR_ACTIVE_PERMISSION_COUNT_COLUMNS` (re-checked in TS). */
+export const vdrActivePermissionCountRowSchema = z.object({
+  document_id: uuidSchema,
+  vdr_documents: z.object({ fund_id: uuidSchema }),
+});
+/** Version statuses that count as a draft (never `available` or `discarded`). */
+export const VDR_DRAFT_VERSION_STATUSES = ["pending", "failed", "discarding"] as const satisfies readonly VdrVersionStatus[];
 
 const vdrStoragePathSchema = z
   .string()
@@ -429,6 +467,14 @@ export interface LpPortalLinkDTO {
   revokeReason: z.infer<typeof vdrLinkRevokeReasonSchema> | null;
 }
 
+/** An ACTIVE portal link (revoked_at is null); one per (organization, user). */
+export interface ActiveLpPortalLinkDTO {
+  id: string;
+  membershipId: string;
+  userId: string;
+  lpInstitutionId: string;
+}
+
 export interface BeginVdrUploadDTO {
   document: VdrDocumentDTO;
   version: VdrVersionDTO;
@@ -575,6 +621,13 @@ export function mapLpPortalLinkRow(row: unknown): LpPortalLinkDTO | null {
   };
 }
 
+export function mapActiveLpPortalLinkRow(row: unknown): ActiveLpPortalLinkDTO | null {
+  const parsed = activeLpPortalLinkRowSchema.safeParse(row);
+  if (!parsed.success) return null;
+  const r = parsed.data;
+  return { id: r.id, membershipId: r.membership_id, userId: r.user_id, lpInstitutionId: r.lp_institution_id };
+}
+
 export function mapBeginVdrUploadRpc(raw: unknown): BeginVdrUploadDTO | null {
   const parsed = beginVdrUploadRpcSchema.safeParse(raw);
   if (!parsed.success) return null;
@@ -663,6 +716,173 @@ export function deriveVdrCapabilities(role: OrgMemberRole | null, isSandbox: boo
     isReadOnlySandbox: isSandbox,
   };
 }
+
+// -----------------------------------------------------------------------------
+// Access attempts (`vdr_access_logs`, read-only for owner/admin/deal_lead under RLS)
+//
+// One `authorized` row per attempt (id = attempt_id) plus AT MOST ONE terminal row
+// (`signed` | `sign_failed`). These rows record that a short-lived link was AUTHORIZED
+// and whether it was SIGNED. They never prove that anyone looked at or saved the file,
+// so labels must never claim that.
+// -----------------------------------------------------------------------------
+export const vdrAccessLogEventSchema = z.enum(["authorized", "signed", "sign_failed"]);
+export type VdrAccessLogEvent = z.infer<typeof vdrAccessLogEventSchema>;
+
+/** Explicit column list. `watermark` (holds the institution name) is deliberately excluded. */
+export const VDR_ACCESS_LOG_COLUMNS =
+  "id, organization_id, attempt_id, event, actor_user_id, document_id, version_id, lp_institution_id, ttl_seconds, expires_at, error_code, created_at";
+
+/** Mirrors the migration CHECK constraints, so a row that violates them is rejected here too. */
+export const vdrAccessLogRowSchema = z
+  .object({
+    id: uuidSchema,
+    organization_id: uuidSchema,
+    attempt_id: uuidSchema,
+    event: vdrAccessLogEventSchema,
+    actor_user_id: uuidSchema.nullable(),
+    document_id: uuidSchema,
+    version_id: uuidSchema,
+    lp_institution_id: uuidSchema.nullable(),
+    ttl_seconds: z.number().int().min(1).max(300),
+    expires_at: tsSchema.nullable(),
+    error_code: z.string().regex(/^[a-z0-9_]{1,64}$/).nullable(),
+    created_at: tsSchema,
+  })
+  .superRefine((row, ctx) => {
+    if ((row.event === "authorized") !== (row.id === row.attempt_id)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["attempt_id"], message: "Attempt identity mismatch" });
+    }
+    if ((row.event === "signed") !== (row.expires_at !== null)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expires_at"], message: "Expiry only on signed rows" });
+    }
+    if ((row.event === "sign_failed") !== (row.error_code !== null)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["error_code"], message: "Error code only on failed rows" });
+    }
+  });
+export type VdrAccessLogRow = z.infer<typeof vdrAccessLogRowSchema>;
+
+export type VdrAccessAttemptOutcome = "signed" | "sign_failed" | "unresolved";
+
+export interface VdrAccessAttemptDTO {
+  attemptId: string;
+  documentId: string;
+  versionId: string;
+  actorUserId: string | null;
+  /** `null` for internal-team access. */
+  lpInstitutionId: string | null;
+  /** `created_at` of the `authorized` row (ISO, UTC). */
+  authorizedAt: string;
+  /** `unresolved` = authorized, but no signing outcome was recorded (or is not yet recorded). */
+  outcome: VdrAccessAttemptOutcome;
+  /** Link-token expiry; only for `signed`. */
+  expiresAt: string | null;
+  /** Short machine code; only for `sign_failed`. */
+  errorCode: string | null;
+}
+
+export interface VdrAccessAttemptGrouping {
+  /** Newest first by `authorizedAt`, ties broken by `attemptId`. */
+  attempts: VdrAccessAttemptDTO[];
+  /** Rows that failed validation or were exact-id duplicates. */
+  malformedRowCount: number;
+  /**
+   * Attempts dropped because they cannot be reported honestly: a terminal row without its
+   * `authorized` row (e.g. outside the fetched window), more than one authorized or terminal
+   * row, or a terminal row that does not match its authorized row.
+   */
+  incompleteAttemptCount: number;
+}
+
+/** Pure: groups access-log rows by attempt. The terminal row (if any) decides the outcome. */
+export function groupVdrAccessAttempts(rows: readonly unknown[]): VdrAccessAttemptGrouping {
+  let malformedRowCount = 0;
+  let incompleteAttemptCount = 0;
+  const seenIds = new Set<string>();
+  const byAttempt = new Map<string, { authorized: VdrAccessLogRow[]; terminal: VdrAccessLogRow[] }>();
+
+  for (const raw of rows) {
+    const parsed = vdrAccessLogRowSchema.safeParse(raw);
+    if (!parsed.success || seenIds.has(parsed.data.id)) {
+      malformedRowCount += 1;
+      continue;
+    }
+    const row = parsed.data;
+    seenIds.add(row.id);
+    const group = byAttempt.get(row.attempt_id) ?? { authorized: [], terminal: [] };
+    if (row.event === "authorized") group.authorized.push(row);
+    else group.terminal.push(row);
+    byAttempt.set(row.attempt_id, group);
+  }
+
+  const attempts: VdrAccessAttemptDTO[] = [];
+  for (const group of byAttempt.values()) {
+    const auth = group.authorized[0];
+    const terminal = group.terminal[0];
+    const consistent =
+      auth !== undefined &&
+      group.authorized.length === 1 &&
+      group.terminal.length <= 1 &&
+      (terminal === undefined ||
+        (terminal.organization_id === auth.organization_id &&
+          terminal.actor_user_id === auth.actor_user_id &&
+          terminal.document_id === auth.document_id &&
+          terminal.version_id === auth.version_id &&
+          terminal.lp_institution_id === auth.lp_institution_id));
+    if (!consistent || auth === undefined) {
+      incompleteAttemptCount += 1;
+      continue;
+    }
+    attempts.push({
+      attemptId: auth.attempt_id,
+      documentId: auth.document_id,
+      versionId: auth.version_id,
+      actorUserId: auth.actor_user_id,
+      lpInstitutionId: auth.lp_institution_id,
+      authorizedAt: auth.created_at,
+      outcome: terminal ? (terminal.event === "signed" ? "signed" : "sign_failed") : "unresolved",
+      expiresAt: terminal?.event === "signed" ? terminal.expires_at : null,
+      errorCode: terminal?.event === "sign_failed" ? terminal.error_code : null,
+    });
+  }
+
+  attempts.sort((a, b) => {
+    if (a.authorizedAt !== b.authorizedAt) return a.authorizedAt < b.authorizedAt ? 1 : -1;
+    return a.attemptId < b.attemptId ? -1 : a.attemptId > b.attemptId ? 1 : 0;
+  });
+  return { attempts, malformedRowCount, incompleteAttemptCount };
+}
+
+export type VdrAccessAttemptTone = "neutral" | "warning" | "danger";
+
+export interface VdrAccessAttemptDescription {
+  label: string;
+  tone: VdrAccessAttemptTone;
+  /** Link-token expiry (ISO) for the UI to format; only for `signed`. */
+  expiresAt: string | null;
+}
+
+/**
+ * Honest labels: an access row proves a link was authorized/issued, never that the file was
+ * looked at or saved. Do not add wording that claims otherwise.
+ */
+export function describeVdrAccessAttempt(
+  dto: Pick<VdrAccessAttemptDTO, "outcome" | "expiresAt">,
+): VdrAccessAttemptDescription {
+  switch (dto.outcome) {
+    case "signed":
+      return { label: "Access link issued", tone: "neutral", expiresAt: dto.expiresAt };
+    case "sign_failed":
+      return { label: "Link signing failed", tone: "danger", expiresAt: null };
+    case "unresolved":
+      return { label: "Authorized (signing outcome unknown)", tone: "warning", expiresAt: null };
+  }
+}
+
+/** Explanatory copy for the link TTL. The figure is the token lifetime, not a hard cutoff. */
+export const VDR_LINK_TTL_COPY =
+  `Access links use a ${VDR_SIGNED_URL_TTL_SECONDS}-second token. That is the lifetime of the link token, ` +
+  "not a hard cutoff on access: browser caches, CDN propagation and already-downloaded copies are " +
+  "outside the app's control.";
 
 export type VdrErrorCode =
   | "VALIDATION_ERROR"

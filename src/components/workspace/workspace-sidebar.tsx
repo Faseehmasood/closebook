@@ -39,7 +39,6 @@ interface UpcomingNavItem {
 }
 
 const UPCOMING_NAV_ITEMS: readonly UpcomingNavItem[] = [
-  { label: "Virtual Data Room", cycle: "Cycle 5", icon: FolderLock },
   { label: "AI Intelligence", cycle: "Cycle 7", icon: Bot },
   { label: "Roadshows", cycle: "Cycle 8", icon: CalendarRange },
 ];
@@ -51,7 +50,13 @@ function crmNavItems(
     { label: "Funds", href: `/app/${orgSlug}/funds`, icon: Briefcase },
     { label: "LP Directory", href: `/app/${orgSlug}/lps`, icon: Users },
     { label: "Capital Pipeline", href: `/app/${orgSlug}/pipeline`, icon: Kanban },
+    { label: "Data Room", href: `/app/${orgSlug}/vdr`, icon: FolderLock },
   ];
+}
+
+/** External LP accounts see only their document portal (internal routes redirect there). */
+export function lpPortalNavItem(orgSlug: string): { label: string; href: string } {
+  return { label: "Shared Documents", href: `/app/${orgSlug}/vdr` };
 }
 
 function isPathWithin(pathname: string | null, href: string): boolean {
@@ -125,7 +130,26 @@ export function WorkspaceSidebar({
         </div>
       </div>
 
-      {/* Active Cycle 2 Navigation */}
+      {role === "external_lp" ? (
+        <nav aria-label="LP portal" className="flex-1 space-y-1 p-4">
+          <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            LP Portal
+          </p>
+          <Link
+            href={lpPortalNavItem(orgSlug).href}
+            aria-current={isPathWithin(pathname, lpPortalNavItem(orgSlug).href) ? "page" : undefined}
+            className={cn(
+              "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isPathWithin(pathname, lpPortalNavItem(orgSlug).href)
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-foreground hover:bg-secondary",
+            )}
+          >
+            <FolderLock aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span>{lpPortalNavItem(orgSlug).label}</span>
+          </Link>
+        </nav>
+      ) : (
       <nav aria-label="Active workspace modules" className="flex-1 space-y-6 p-4">
         <div className="space-y-1">
           <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -242,6 +266,7 @@ export function WorkspaceSidebar({
           </ul>
         </div>
       </nav>
+      )}
 
       {/* Sidebar Footer */}
       <div className="border-t border-border px-5 py-3.5 text-[11px] text-muted-foreground">
@@ -255,12 +280,14 @@ export interface WorkspaceMobileNavProps {
   orgSlug: string;
   pendingInvitationsCount: number;
   canViewCrm: boolean;
+  role: OrgMemberRole;
 }
 
 export function WorkspaceMobileNav({
   orgSlug,
   pendingInvitationsCount,
   canViewCrm,
+  role,
 }: WorkspaceMobileNavProps): React.JSX.Element {
   const pathname = usePathname();
   const overviewHref = `/app/${orgSlug}`;
@@ -270,6 +297,29 @@ export function WorkspaceMobileNav({
   const isMembersActive =
     pathname === membersHref ||
     (typeof pathname === "string" && pathname.startsWith(`${membersHref}/`));
+
+  if (role === "external_lp") {
+    const portal = lpPortalNavItem(orgSlug);
+    const isActive = isPathWithin(pathname, portal.href);
+    return (
+      <nav
+        aria-label="Mobile LP portal navigation"
+        className="flex items-center gap-2 overflow-x-auto border-b border-border bg-card px-4 py-2 lg:hidden"
+      >
+        <Link
+          href={portal.href}
+          aria-current={isActive ? "page" : undefined}
+          className={cn(
+            "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+            isActive ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-secondary",
+          )}
+        >
+          <FolderLock aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>{portal.label}</span>
+        </Link>
+      </nav>
+    );
+  }
 
   return (
     <nav

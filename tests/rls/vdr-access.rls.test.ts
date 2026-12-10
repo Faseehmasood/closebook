@@ -28,6 +28,7 @@ import {
   vdr,
   VDR_BUCKET,
 } from "./helpers/vdr-fixtures";
+import { groupVdrAccessAttempts, VDR_ACCESS_LOG_COLUMNS } from "@/lib/schemas/vdr";
 
 /**
  * Cycle 5 VDR: role matrix, LP visibility, live access re-checks, tenant isolation, sandbox
@@ -152,6 +153,49 @@ describe("Cycle 5 VDR: roles, LP access, live re-checks, isolation and storage",
     // Rowan (Harbor) sees only the Harbor document.
     expect((await vdr.lpList(h, LP_ROWAN)).map((r) => r.title)).toEqual(["Side Letter Summary"]);
     expect(await pgError(vdr.authorize(h, LP_ROWAN, pitchDeck))).toEqual(NOT_FOUND);
+  });
+
+  it("access history: external LP cannot read even its own attempt rows; internal team can and they group", async () => {
+    const ok = await vdr.authorize(h, USERS.externalLp, pitchDeck);
+    await vdr.recordSign(h, ok.attempt_id, "signed", null);
+
+    // The LP's own attempt (actor = LP) is still invisible to the LP, by id, attempt or document.
+    for (const [where, param] of [
+      ["id = $1", ok.attempt_id],
+      ["attempt_id = $1", ok.attempt_id],
+      ["document_id = $1", pitchDeck],
+    ] as const) {
+      const rows = await h.queryAsUser(USERS.externalLp, `SELECT id FROM public.vdr_access_logs WHERE ${where}`, [param]);
+      expect(rows.rows, where).toEqual([]);
+    }
+
+    // The internal team reads both rows; real PostgreSQL output validates and groups as `signed`.
+    for (const user of [USERS.owner, USERS.admin, USERS.dealLead]) {
+      const res = await h.queryAsUser(
+        user,
+        `SELECT ${VDR_ACCESS_LOG_COLUMNS.replace("expires_at", "expires_at::text AS expires_at").replace(
+          "created_at",
+          "created_at::text AS created_at",
+        )}
+         FROM public.vdr_access_logs WHERE organization_id = $1 AND attempt_id = $2
+         ORDER BY created_at DESC, id`,
+        [ORG_A, ok.attempt_id],
+      );
+      expect(res.rows).toHaveLength(2);
+      const grouped = groupVdrAccessAttempts(res.rows);
+      expect(grouped.malformedRowCount).toBe(0);
+      expect(grouped.attempts).toEqual([
+        expect.objectContaining({
+          attemptId: ok.attempt_id,
+          documentId: pitchDeck,
+          actorUserId: USERS.externalLp,
+          lpInstitutionId: w.lp.beacon,
+          outcome: "signed",
+          errorCode: null,
+        }),
+      ]);
+      expect(grouped.attempts[0]!.expiresAt).not.toBeNull();
+    }
   });
 
   it("internal roles open internal documents; their access rows carry no institution", async () => {

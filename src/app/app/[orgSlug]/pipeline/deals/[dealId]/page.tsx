@@ -1,9 +1,10 @@
 import * as React from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { DealDetailView } from "@/components/pipeline/deal-detail-view";
 import { PipelineAccessRestricted } from "@/components/pipeline/pipeline-notices";
+import { externalLpRedirectTarget } from "@/components/vdr/lp-portal-redirect";
 import { derivePipelineCapabilities } from "@/lib/schemas/pipeline";
 import { getWorkspaceContextBySlug } from "@/lib/services/organizations";
 import { getDealDetail, getPipelineFund } from "@/lib/services/pipeline";
@@ -25,6 +26,10 @@ export default async function DealDetailPage({
   }
 
   const { organization, currentMembership } = context;
+  const lpPortalTarget = externalLpRedirectTarget(currentMembership.role, organization.slug);
+  if (lpPortalTarget) {
+    redirect(lpPortalTarget);
+  }
   const access = derivePipelineCapabilities({
     role: currentMembership.role,
     isSandbox: organization.isSandbox,

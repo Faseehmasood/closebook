@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import {
   DataWarning,
@@ -20,6 +20,7 @@ import { PipelineTable } from "@/components/pipeline/pipeline-table";
 import { PipelineSummaryCards } from "@/components/pipeline/summary-cards";
 import { FundPicker, ViewToggle } from "@/components/pipeline/view-controls";
 import { buttonVariants } from "@/components/ui/button";
+import { externalLpRedirectTarget } from "@/components/vdr/lp-portal-redirect";
 import type { RawSearchParams } from "@/lib/schemas/crm";
 import { derivePipelineCapabilities } from "@/lib/schemas/pipeline";
 import { getWorkspaceContextBySlug } from "@/lib/services/organizations";
@@ -190,6 +191,10 @@ export default async function PipelinePage({
   }
 
   const { organization, currentMembership } = context;
+  const lpPortalTarget = externalLpRedirectTarget(currentMembership.role, organization.slug);
+  if (lpPortalTarget) {
+    redirect(lpPortalTarget);
+  }
   const access = derivePipelineCapabilities({
     role: currentMembership.role,
     isSandbox: organization.isSandbox,

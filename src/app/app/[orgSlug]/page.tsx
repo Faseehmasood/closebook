@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -26,6 +26,7 @@ import {
   formatOrgMemberRole,
   RoleBadge,
 } from "@/components/workspace/role-badge";
+import { externalLpRedirectTarget } from "@/components/vdr/lp-portal-redirect";
 import { formatInstitutionalUtcDate } from "@/lib/schemas/common";
 import {
   getWorkspaceContextBySlug,
@@ -63,6 +64,10 @@ export default async function WorkspaceOverviewPage({
   }
 
   const { organization, currentMembership, pendingInvitations } = context;
+  const lpPortalTarget = externalLpRedirectTarget(currentMembership.role, organization.slug);
+  if (lpPortalTarget) {
+    redirect(lpPortalTarget);
+  }
 
   const auditLogs = currentMembership.canViewAuditLogs
     ? await listOrganizationAuditLogs(organization.id, 30)
