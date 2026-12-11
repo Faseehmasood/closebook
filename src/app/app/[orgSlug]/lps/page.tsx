@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { CREATE_PANEL_IDS } from "@/components/crm/labels";
 import { LpDirectoryTable } from "@/components/crm/lp-directory-table";
@@ -11,6 +11,7 @@ import {
   SandboxReadOnlyBanner,
 } from "@/components/crm/notices";
 import { CrmListSkeleton } from "@/components/crm/skeletons";
+import { externalLpRedirectTarget } from "@/components/vdr/lp-portal-redirect";
 import {
   type LpDirectoryQuery,
   parseLpDirectoryQuery,
@@ -67,6 +68,10 @@ export default async function LpDirectoryPage({
   }
 
   const { organization, currentMembership } = context;
+  const lpPortalTarget = externalLpRedirectTarget(currentMembership.role, organization.slug);
+  if (lpPortalTarget) {
+    redirect(lpPortalTarget);
+  }
   const capabilities = getCrmCapabilities({
     role: currentMembership.role,
     isSandbox: organization.isSandbox,

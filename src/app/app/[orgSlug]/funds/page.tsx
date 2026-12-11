@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { CreateFundPanel } from "@/components/crm/fund-form";
 import { FundList } from "@/components/crm/fund-list";
@@ -10,6 +10,7 @@ import {
   SandboxReadOnlyBanner,
 } from "@/components/crm/notices";
 import { CrmListSkeleton } from "@/components/crm/skeletons";
+import { externalLpRedirectTarget } from "@/components/vdr/lp-portal-redirect";
 import {
   type FundListQuery,
   parseFundListQuery,
@@ -61,6 +62,10 @@ export default async function FundsPage({
   }
 
   const { organization, currentMembership } = context;
+  const lpPortalTarget = externalLpRedirectTarget(currentMembership.role, organization.slug);
+  if (lpPortalTarget) {
+    redirect(lpPortalTarget);
+  }
   const capabilities = getCrmCapabilities({
     role: currentMembership.role,
     isSandbox: organization.isSandbox,

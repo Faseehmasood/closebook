@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 4 (Phase 1 backend `5436187`, Phase 2 UI `ed0df5a` on `cycle-4-capital-pipeline`) is in PR review: see §10. All three migrations (`20261203000001`, `20261208000001`, `20261209000001`) are applied to `closebook-dev`, without seed data. Hosted catalog results: Cycle 3 in §9.6, Cycle 4 in §10.7; browser QA: Cycle 3 in §9.7, Cycle 4 Owner in §10.8. `364` Vitest tests in `32` files (default and sequential runs; see §10.6). Cycle 3 audit: PASS, its 4 LOW items fixed (§9.3). Cycle 2 follow-ups are in §7.
+> **Current State:** Cycle 5 (VDR) is built on `cycle-5-vdr` (Phase 1 backend `37e5aa6`, Phase 2 UI `d3a6ccd`), not yet pushed or merged: see §11. Cycle 4 is merged to `main` (`24a5222`, §10). All four migrations (`20261203000001`, `20261208000001`, `20261209000001`, `20261210000001`) and the `vdr-access` Edge Function are deployed to `closebook-dev`, without seed data. Hosted catalog results: Cycle 3 in §9.6, Cycle 4 in §10.7, Cycle 5 in §11.6; browser QA: Cycle 3 in §9.7, Cycle 4 Owner in §10.8, Cycle 5 two-user in §11.6. `604` Vitest tests in `43` files. Cycle 4 F1 two-connection check: still NOT RUN. Cycle 2 follow-ups are in §7.
 
 ---
 
@@ -39,8 +39,8 @@
 
 1. **Identity & Multi-Tenancy (Cycle 2, done):** `organizations`, `organization_members`, `organization_invitations`, `audit_logs`. One migration, RLS enabled in the creating migration. Dropped redundant indexes are covered by leading columns of `UNIQUE(organization_id, user_id)`, `idx_organization_members_user_status_org`, `idx_audit_logs_org_created_at_desc`, and `UNIQUE(organization_id, email)`.
 2. **Funds & LP CRM (Cycle 3, done):** `funds`, `lp_institutions`, `lp_contacts` (§9)
-3. **Pipeline & Commitments (Cycle 4, built, migration applied to `closebook-dev`):** `deals`, `deal_commitments`, `deal_stage_events` (§10)
-4. **Virtual Data Room (Cycle 5):** `vdr_folders`, `vdr_documents`, `vdr_permissions`, `vdr_access_logs` + Private Storage bucket `vdr-documents`
+3. **Pipeline & Commitments (Cycle 4, done, merged):** `deals`, `deal_commitments`, `deal_stage_events` (§10)
+4. **Virtual Data Room (Cycle 5, built, deployed to `closebook-dev`):** `lp_portal_access`, `vdr_folders`, `vdr_documents`, `vdr_document_versions`, `vdr_permissions`, `vdr_access_logs` + private Storage bucket `vdr-documents` (§11)
 5. **Communications & Sync (Cycle 6):** `webhook_events`, `communications`, `communication_participants`
 6. **AI Deal Intelligence (Cycle 7):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed')`)
 7. **Investor Roadshows (Cycle 8):** `roadshows`, `roadshow_meetings`, `meeting_briefs`
@@ -84,6 +84,13 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 | `deals` | `organization_id` | `owner`, `admin`, `deal_lead` | None directly: RPCs `create_deal`, `move_deal_stage` (`owner`, `admin`, `deal_lead`; reopening a `closed` deal `owner`/`admin` only) | None directly (RPCs) | No grant, no policy | One deal per org + fund + LP; guard trigger (immutability, sandbox, archived parents, reopen); stage/amount CHECK | 4 |
 | `deal_commitments` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `record_deal_close` only (`owner`, `admin`); direct INSERT blocked for every session unless the close core flag is on | RPC `void_deal_commitment` (`owner`, `admin`) sets the one-way void columns only | No grant, no policy | Append-only; `trg_20_hard_cap`; partial unique live close per deal; `client_request_id` idempotency | 4 |
 | `deal_stage_events` | `organization_id` | `owner`, `admin`, `deal_lead` | Written by the RPCs only | Never (trigger) | Never while the org exists (trigger) | Composite FK `(organization_id, deal_id, commitment_id)` | 4 |
+| `lp_portal_access` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `grant_lp_portal_access` (`owner`, `admin`) | RPC `revoke_lp_portal_access` (`owner`, `admin`) | No grant | One active link per external user per org, bound to the current membership id; revoked by member delete/suspend/role change and institution archive | 5 |
+| `vdr_folders` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `create_vdr_folder` (`owner`, `admin`) | RPCs `rename_vdr_folder` (`expected_row_version`), `archive_vdr_folder` (`FOLDER_NOT_EMPTY`) (`owner`, `admin`) | No grant | Flat folders, per fund; no permission inheritance | 5 |
+| `vdr_documents` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `begin_vdr_upload` (`deal_lead` uploads are forced `internal_only = true`) | RPCs `set_vdr_document_internal_only`, `archive_vdr_document` (`owner`, `admin`) | No grant | `current_version_id` composite FK to its own version; `internal_only` defaults `true` | 5 |
+| `vdr_document_versions` | `organization_id` | `owner`, `admin`, `deal_lead` | RPCs `begin_vdr_upload` (`owner`, `admin`, `deal_lead`), `begin_vdr_replacement` (`owner`, `admin`) | RPC `finalize_vdr_upload` (uploader or `owner`/`admin`); discard via Edge Function + service_role RPC | No grant | Status `pending -> available/failed/discarding -> discarded`; `available`/`discarded` are final; upload window 1 h | 5 |
+| `vdr_permissions` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `share_vdr_document` (`owner`, `admin`) | RPC `revoke_vdr_permission` (`owner`, `admin`) | No grant | Document-level grants to an LP institution; revoked when the document becomes `internal_only` | 5 |
+| `vdr_access_logs` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `authorize_vdr_access` (`authorized`); service_role RPC `record_vdr_sign_result` (`signed`/`sign_failed`) | Never | Never | Append-only; one `authorized` + at most one terminal row per attempt (partial unique indexes + composite self-FK) | 5 |
+| Bucket `vdr-documents` | path `org/{org}/doc/{doc}/v/{version}.pdf` | None for clients (signed URLs only) | `authenticated`: own pending upload path only (`private.vdr_can_insert_object`) | None | None for clients (discard runs in the Edge Function) | Private, 25 MB, `allowed_mime_types = application/pdf` (declared type) | 5 |
 
 ---
 
@@ -102,8 +109,9 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 - [x] `centsSchema` rejects IEEE-754 `-0`/floats; `formatInstitutionalUtcDate` rejects timezone-less date-time strings.
 - [x] *(Cycle 2)* Every Cycle 2 table has `organization_id`, indexes, `ENABLE ROW LEVEL SECURITY`, `(SELECT auth.uid())`, `BEFORE UPDATE` triggers, and cross-tenant PGlite RLS tests.
 - [x] *(Cycle 3)* Done for `funds`, `lp_institutions`, `lp_contacts`.
-- [x] *(Cycle 4)* Done for `deals`, `deal_commitments`, `deal_stage_events` (migration not yet applied).
-- [ ] *(Cycle 5+)* Repeat for every new tenant table.
+- [x] *(Cycle 4)* Done for `deals`, `deal_commitments`, `deal_stage_events` (migration applied to `closebook-dev`).
+- [x] *(Cycle 5)* Done for the 6 VDR tables; service_role used only inside `supabase/functions/vdr-access` after `getClaims()` and a user-scoped authorization RPC; never in `src/`.
+- [ ] *(Cycle 6+)* Repeat for every new tenant table.
 
 ---
 
@@ -229,7 +237,7 @@ Read-only catalog queries on PostgreSQL 17.12 (UTF8) for the Cycle 3 objects. Th
 
 ---
 
-## 10. Cycle 4 — Capital Pipeline (Phase 1 backend `5436187`; Phase 2 UI `ed0df5a`; migration `20261209000001` applied to `closebook-dev`)
+## 10. Cycle 4 — Capital Pipeline (Phase 1 backend `5436187`; Phase 2 UI `ed0df5a`; merged to `main` in `24a5222`; migration `20261209000001` applied to `closebook-dev`)
 
 ### 10.1 Phase 1 backend
 
@@ -283,7 +291,7 @@ Seeds must record closed money with `private.seed_record_deal_close(...)` in a t
 | Triggers | All 7 from the migration present and enabled (`trg_10_guard` x3, `trg_20_hard_cap`, `trg_40_audit`, `trg_25_pipeline_guard` on `funds` and `lp_institutions`) |
 
 ### 10.8 Owner browser QA on hosted (performed and reported by the user)
-Workspace **Alpha_50% Capital**, fund **QA Test Fund I**, role Owner. These are observations, not automated evidence. The QA records were left in place on `closebook-dev`.
+Workspace **Alderbrook Capital Partners**, fund **QA Test Fund I**, LP/investor **Alpha_50% Capital**, role Owner. (An earlier version of this section wrongly named Alpha_50% Capital as the workspace.) These are observations, not automated evidence. The QA records were left in place on `closebook-dev`.
 - **Board and table:** both views rendered the fund's deals; stage moves and open-amount changes were applied from the UI.
 - **Close guard:** with the fund in Planning, recording a close was not available; after switching the fund to Raising it was.
 - **Close:** a $15M hard-circle deal recorded a $5M close, leaving **$5M closed + $10M open**; the values persisted after a page reload.
@@ -293,3 +301,65 @@ Workspace **Alpha_50% Capital**, fund **QA Test Fund I**, role Owner. These are 
 - **Console:** the browser console was checked during the walkthrough (user-reported).
 - **Fund archive guard:** archiving QA Test Fund I while it held open pipeline was refused. The archive message wording is duplicated: **cosmetic**, not fixed.
 - **Throttled Save:** one Save under network throttling completed once. This is NOT evidence for retry, idempotency or concurrency behaviour.
+
+---
+
+## 11. Cycle 5 — Virtual Data Room (Phase 1 backend `37e5aa6`; Phase 2 UI `d3a6ccd`; migration `20261210000001` and `vdr-access` deployed to `closebook-dev`)
+
+### 11.1 Data model and grants
+- **Tables (6):** `lp_portal_access` (external user <-> LP institution link), `vdr_folders` (flat, per fund), `vdr_documents` (title, `internal_only`, `current_version_id`), `vdr_document_versions` (one storage object each), `vdr_permissions` (document-level grant to an LP institution), `vdr_access_logs` (append-only signing audit). RLS enabled in the creating migration; `REVOKE ALL` from PUBLIC/`anon`/`authenticated`/`service_role`, then `GRANT SELECT` to `authenticated`; SELECT policies admit only active `owner`/`admin`/`deal_lead` via `(SELECT auth.uid())` + `private.current_user_org_ids(...)`. External LPs read no VDR table directly; they use `list_lp_shared_vdr_documents(p_org)` (title, fund, version number, size, finalized time; no folder names, no institution name).
+- **Writes:** all through `SECURITY DEFINER` RPCs (`search_path = ''`, EXECUTE to `authenticated`): `grant_lp_portal_access`, `revoke_lp_portal_access`, `create_vdr_folder`, `rename_vdr_folder` (optimistic `expected_row_version`), `archive_vdr_folder` (`FOLDER_NOT_EMPTY`), `begin_vdr_upload`, `begin_vdr_replacement`, `finalize_vdr_upload`, `share_vdr_document`, `revoke_vdr_permission`, `set_vdr_document_internal_only`, `archive_vdr_document`, `list_lp_shared_vdr_documents`, `authorize_vdr_access`, `authorize_vdr_discard`.
+- **service_role-only:** `record_vdr_sign_result(p_attempt_id, p_outcome, p_error_code)` and `finalize_vdr_discard(p_version, p_success)`; EXECUTE revoked from PUBLIC, `anon`, `authenticated`. Called only by the Edge Function.
+- **Roles:** owner/admin manage links, sharing, `internal_only`, archive and replacement. Folders (create, rename, archive) are owner/admin only. `deal_lead` may upload (`begin_vdr_upload` forces `internal_only = true` for them), finalize their own upload and discard only their own uploads; they cannot replace, share or archive. Sandbox orgs are denied.
+- **PostgREST embeds used by `src/lib/services/vdr.ts`** (constraint names checked against the migration): `vdr_documents_current_version_fk` (aliased `current_version`), `vdr_permissions_document_fk`, `vdr_document_versions_document_fk`. The `current_version` embed was confirmed live on hosted during browser QA (§11.6).
+
+### 11.2 Storage bucket `vdr-documents`
+- Private, `file_size_limit = 26214400` (25 MB), `allowed_mime_types = ['application/pdf']`. The migration upserts the bucket row and never enables RLS on or changes ownership of `storage.objects`.
+- **One storage policy:** `vdr_documents_insert_own_pending_upload` (`INSERT`, `authenticated`) via `private.vdr_can_insert_object(name)`: the path must be the caller's own `pending`, unexpired version at `org/{org}/doc/{doc}/v/{version}.pdf`. There is no client `SELECT`, `UPDATE` or `DELETE` policy, so clients cannot list, download, overwrite (`upsert: false`) or remove objects. Reads happen only through signed URLs.
+
+### 11.3 Upload and discard lifecycle
+1. `begin_vdr_upload` / `begin_vdr_replacement` validate the declared size (1..25 MB) and create a `pending` version with a 1 h upload window; they return `{bucket, storage_path, upload_expires_at}`.
+2. The browser uploads with `uploadVdrFile` (`src/lib/supabase/vdr-upload.ts`: `upsert: false`, `contentType: application/pdf`, `cacheControl: 0`).
+3. `finalize_vdr_upload` reads `storage.objects.metadata` for that exact path and sets `available` (and `current_version_id`) or `failed` with a reason: `expired`, `object_missing`, `invalid_metadata`, `empty`, `too_large`, `wrong_mime`.
+4. **Discard** (failed or abandoned version): `discardVdrVersionAction` -> `vdr-access` `{action:'discard'}` -> `authorize_vdr_discard` (marks `discarding`; another user's live pending upload cannot be discarded before it expires; a version stuck in `discarding` can be re-entered after a 2-minute stale lease) -> service_role `storage.remove` -> `finalize_vdr_discard(success)`. If the object is still/again present, the version becomes `failed` (`object_reappeared`). A `success: true` response can still carry `status: 'failed'`; the UI handles it.
+- Version status transitions are guarded by trigger: `pending -> available | failed | discarding`, `failed -> discarding`, `discarding -> discarded | failed`; `available` and `discarded` are final.
+
+### 11.4 `vdr-access` Edge Function (`supabase/functions/vdr-access/`)
+- `supabase/config.toml`: `[functions.vdr-access] verify_jwt = true`. `index.ts` additionally verifies the bearer token with `auth.getClaims()` on an anon client, then runs the user-scoped RPC with the caller's JWT. `handler.ts` is pure, dependency-injected logic validated with Zod (tested in `tests/integrations/vdr-access.test.ts`).
+- **Sign:** `authorize_vdr_access(p_org, p_document)` re-checks everything live on every call (active membership; for `external_lp` an active link bound to the CURRENT membership id; institution not archived; active grant; `internal_only = false`; document and fund not archived; an `available` current version; not sandbox) and inserts the `authorized` row with watermark metadata. The handler checks bucket, path prefix, path shape, the `/v/{version}.pdf` suffix and the server TTL constant (`VDR_SIGNED_URL_TTL_SECONDS = 60`), signs with service_role, then calls `record_vdr_sign_result`. The URL is returned only after `signed` is recorded; if recording fails, no URL is returned. Retries are new attempts and re-check access.
+- **Logs:** one JSON line per event with `fn`, `event`, `action`, `organizationId`, `attemptId`, `outcome` (lowercase error codes such as `path_mismatch`, `storage_sign_error`, `invalid_signed_url`, `record_failed`). Signed URLs, storage paths and tokens are never logged (confirmed in the hosted log audit, §11.6).
+- **Watermark:** metadata only (attempt, actor, LP institution id/name, document, version, issue time; never an email), stored in `vdr_access_logs.watermark`. PDFs are NOT stamped.
+
+### 11.5 v1 security boundaries and limitations (honest scope)
+- **File checks are declared-only:** size and MIME come from the upload's declared content type and Storage metadata. There is no magic-byte/content inspection and no malware scanning.
+- **60 s is the link token lifetime, not a hard cutoff:** browser caches, CDN propagation and already-downloaded copies can outlive it. Individual signed URLs cannot be revoked; revocation stops NEW links.
+- **Audit means link issuance, not viewing:** `vdr_access_logs` events are `authorized`, `signed`, `sign_failed`, shown as "Access link issued", "Authorized (signing outcome unknown)" and "Link signing failed". Nothing records "Viewed" or "Downloaded".
+- **LP portal does not show the linked institution:** an LP cannot read their link or institution name in v1, so the portal uses the neutral "Shared documents" heading and an empty state that names both possibilities (not linked yet, or linked with nothing shared). Exposing the name needs a new migration (not approved yet).
+- **`internal_only` is one-way for grants:** turning it on revokes all active grants (`made_internal`); turning it off does NOT restore them. Likewise, revocations from member removal/suspension/role change, institution archive, fund archive and document archive are never auto-restored.
+- **Known edge races (documented, not fixed):** the discard stale lease does not renew; a narrow orphan-object race remains between upload and discard (the reappeared-object check marks the version `failed`).
+- **Free plan:** Supabase's global 50 MB upload limit sits above the 25 MB bucket limit.
+
+### 11.6 Hosted verification (`closebook-dev`, performed and reported by the user)
+- **Deploy:** migration `20261210000001` applied and `vdr-access` deployed. Catalog/privilege checks: **10/10**. Hosted smoke script (temporary, since deleted): **9/9**.
+- **Two-session browser QA** (Owner of **Alderbrook Capital Partners**, fund **QA Test Fund I**, and an External LP user linked to **Beacon Endowment**), all observed working:
+  - folder create and rename (`expectedRowVersion`); archive of a non-empty folder refused (`FOLDER_NOT_EMPTY`);
+  - non-PDF rejected; a shareable PDF and an `internal_only` PDF uploaded;
+  - hosted PostgREST composite FK embed (`current_version`) worked;
+  - LP invite acceptance, then the honest unlinked empty state; LP sidebar shows only "Shared Documents"; direct internal route URLs redirect to `/vdr`;
+  - Portal access linking (single-link picker guard); selective sharing: the LP saw no folder names and not the `Internal Legal Memo`;
+  - `Open PDF` opened without a pop-up block in Chrome; the signed URL stopped working after about 70 s (`400 InvalidJWT`);
+  - "Access link issued" history shown honestly for both Owner and LP;
+  - replacement: `v2` became current and the LP was served the new version id;
+  - manual LP revocation removed the document from the LP view immediately;
+  - `vdr-access` logs: HTTP 200, only `fn`, `event`, `action`, `organizationId`, `attemptId`, `outcome`; no signed URLs, storage paths or tokens.
+- These are user-reported observations, not automated evidence.
+
+### 11.7 Gates and open follow-ups
+- Gates on `d3a6ccd`: `npx tsc --noEmit` 0, `npm run lint` 0, `npx vitest run` 604/604 (43 files), `deno check --no-lock --config supabase/functions/vdr-access/deno.json supabase/functions/vdr-access/index.ts` 0, `npm run build` 0 (placeholder env). Phase 1 and Phase 2 security reviews: PASS.
+- **Non-blocking follow-ups:**
+  - L2: Safari may block the pop-up opened after the async sign call; the pop-up hint behaviour is untested outside Chrome.
+  - After a folder rename, the earlier "folder created" banner can stay visible (cosmetic).
+  - `deno check` is not in CI yet.
+  - LP institution name in the portal needs a migration (§11.5).
+  - Not checked in a browser: Deal Lead VDR flows, sandbox VDR, Safari/Firefox.
+  - Cycle 4 F1 two-connection concurrency check: still **NOT RUN** (§10.6).

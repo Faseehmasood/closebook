@@ -134,3 +134,31 @@ Owner opens the close dialog (attempt reset) -> submit handler (`submitRecordClo
 1. **How does the database keep the fund total under the hard cap when two admins close at once?** Closes lock the fund row `FOR NO KEY UPDATE`, so they run one after another; each re-reads the cap from that locked row and `trg_20_hard_cap` re-sums live closed money. The two-connection proof is still NOT RUN.
 2. **Why does `record_deal_close` take a `client_request_id` as well as `row_version`?** `row_version` rejects stale edits, but a retry after a lost response is stale too. The request id lets the server return the stored result (`replayed = true`) instead of an error or a duplicate.
 3. **Why can a `deal_lead` reach `hard_circle` but not close?** Hard-circle is pipeline intent; a close is a ledger entry that counts against the hard cap. The split lives in the RPCs and a guard trigger because PostgREST bypasses any UI hiding.
+
+---
+
+## Cycle 5 — Virtual Data Room (VDR) & Access Audit
+
+### 1. Key Trade-Offs (Option A vs Option B)
+- **Sign in an Edge Function with a user-scoped authorization RPC (A) vs give users Storage `SELECT` and call `createSignedUrl` from the browser (B).** Chose A. In B the caller picks `expiresIn` (no documented cap) and `SELECT` also allows listing and downloading directly, so the 60 s rule and the audit row would be optional. In A users have only `INSERT` on their own pending path; the function verifies the JWT (`verify_jwt` + `getClaims()`), lets `authorize_vdr_access` decide under the caller's identity, and uses service_role only to sign the exact path the RPC returned.
+- **Document-level grants with flat folders (A) vs inherited folder permissions (B).** Chose A for v1: one place to check, one place to revoke; folders are organisation only and never shown to LPs.
+- **Explicit Owner/Admin link of an external user to an LP institution (A) vs matching by email domain (B).** Chose A: an email is not proof of who an institution is. The link is bound to the current membership id, so a removed and re-invited user does not inherit old access.
+- **Separate versions table (A) vs overwrite in place (B).** Chose A: replacement creates a new object path, old signed URLs keep pointing at the old version, and the audit records which version was signed.
+
+### 2. Reviewer Lessons — Mistakes Caught & Why They Matter
+1. **Discard could get stuck (`MEDIUM`, Phase 1):** a crash between `discarding` and finalize left a version locked forever. Fix: a 2-minute stale lease lets it be re-entered. Any multi-step state machine needs a way out of its middle state.
+2. **Discard could race an in-flight upload (`MEDIUM`, Phase 1):** deleting a path another user is still uploading to could leave an orphan object. Fix: someone else's live pending upload cannot be discarded until it expires, and finalize checks whether the object reappeared (`failed`, `object_reappeared`).
+3. **Signed path not tied to the version (`LOW`):** the handler checked the org/document prefix only. Now the path must end in `/v/{version_id}.pdf` as well, so a wrong row can never sign a different file.
+4. **URL length grew with the document count (`LOW`, Phase 2):** `.in(id, [...])` lists can exceed URL limits. Replaced with a fund-scoped embed on verified FK names (`!constraint!inner`).
+5. **UI claimed a link that the LP cannot see (`LOW`, Phase 2):** the portal heading assumed "your institution". The LP has no read path for that, so the copy now names both possibilities. UI copy must not assert facts the data does not prove.
+6. **Redirect tests did not cover every route (`LOW`, Phase 2):** all 8 internal routes are now tested, asserting that no internal reader runs before the redirect.
+
+### 3. End-to-End Flow Trace (LP clicks Open PDF)
+LP clicks **Open PDF** (`open-pdf-button.tsx`) -> `requestVdrDocumentUrlAction(orgId, documentId)` -> Zod -> cookie-bound client `functions.invoke('vdr-access', {action:'sign'})` -> function verifies the JWT (`getClaims()`), Zod-parses the body -> user-scoped `rpc('authorize_vdr_access')` re-checks membership, the LP link for the current membership, the grant, `internal_only`, archive state and the current version, and inserts `authorized` with watermark metadata -> handler checks bucket, path and TTL -> service_role `createSignedUrl(path, 60)` -> `record_vdr_sign_result('signed')` -> only then returns `{signedUrl, expiresAt, attemptId}` -> the browser opens it in a new tab. The Owner's access history later shows "Access link issued".
+
+**Observed on hosted `closebook-dev` (user-reported):** the link stopped working after about 70 s (`400 InvalidJWT`); after replacement the LP received the `v2` version id; after manual revocation the document disappeared from the LP view; function logs contained only safe metadata.
+
+### 4. Interview Questions & Model Answers
+1. **Why does the Edge Function record `signed` before returning the URL, and what happens if recording fails?** The audit must never miss a URL that was actually handed out. The URL is returned only after `record_vdr_sign_result('signed')` succeeds; if it fails the function returns an error (`record_failed`) and no URL. The cost is that a valid URL may be discarded; the benefit is no unlogged access.
+2. **Why doesn't the access history say "Viewed"?** The server only knows it issued a short-lived link. Whether the PDF was opened, cached or downloaded happens in the browser and on the CDN, outside our logs. Labels are "Access link issued", "Authorized (signing outcome unknown)" and "Link signing failed".
+3. **If an Owner revokes access, can the LP still read the PDF?** New links are refused immediately because `authorize_vdr_access` re-checks the grant on every call. A link issued just before revocation stays valid until its 60 s token expires, and a copy already downloaded or cached cannot be recalled. Individual Supabase signed URLs cannot be revoked; deleting or moving the object, or rotating the signing key project-wide, are the only stronger options.

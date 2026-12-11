@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { ContactList } from "@/components/crm/contact-list";
@@ -19,6 +19,9 @@ import { LpPipelineSection } from "@/components/pipeline/lp-pipeline-section";
 import { LpPipelineSectionSkeleton } from "@/components/pipeline/pipeline-skeletons";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { externalLpRedirectTarget } from "@/components/vdr/lp-portal-redirect";
+import { PortalAccessSection } from "@/components/vdr/portal-access-section";
+import { VdrSectionSkeleton } from "@/components/vdr/vdr-skeletons";
 import {
   formatExactCurrencyFromCents,
   type SupportedCurrency,
@@ -87,6 +90,10 @@ export default async function LpInstitutionPage({
   }
 
   const { organization, currentMembership } = context;
+  const lpPortalTarget = externalLpRedirectTarget(currentMembership.role, organization.slug);
+  if (lpPortalTarget) {
+    redirect(lpPortalTarget);
+  }
   const capabilities = getCrmCapabilities({
     role: currentMembership.role,
     isSandbox: organization.isSandbox,
@@ -198,6 +205,19 @@ export default async function LpInstitutionPage({
         detail={detail}
         capabilities={capabilities}
       />
+
+      <React.Suspense
+        key={`portal-${institution.id}`}
+        fallback={<VdrSectionSkeleton label="Loading portal access..." />}
+      >
+        <PortalAccessSection
+          organizationId={organization.id}
+          institutionId={institution.id}
+          institutionArchived={institution.archivedAt !== null}
+          role={currentMembership.role}
+          isSandbox={organization.isSandbox}
+        />
+      </React.Suspense>
 
       <React.Suspense
         key={`pipeline-${institution.id}`}

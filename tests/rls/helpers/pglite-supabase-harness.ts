@@ -124,6 +124,48 @@ $$;
 GRANT EXECUTE ON FUNCTION auth.role() TO PUBLIC, anon, authenticated, service_role;
 `;
 
+/**
+ * Minimal stub of Supabase Storage's `storage` schema, created BEFORE the migrations load.
+ * Mirrors the parts the VDR migration and tests touch: `buckets`, `objects` (with Storage's
+ * metadata JSON shape), RLS ENABLED on both by the platform (here: by the harness, never by a
+ * migration), and broad table grants to the API roles like Supabase's. Policies decide access.
+ */
+const SUPABASE_STORAGE_STUB_SQL = `
+CREATE SCHEMA IF NOT EXISTS storage;
+GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS storage.buckets (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  owner UUID,
+  public BOOLEAN DEFAULT false,
+  file_size_limit BIGINT,
+  allowed_mime_types TEXT[],
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS storage.objects (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  bucket_id TEXT REFERENCES storage.buckets (id),
+  name TEXT,
+  owner UUID,
+  owner_id TEXT,
+  -- Shape: {eTag, size, mimetype, cacheControl, lastModified, contentLength, httpStatusCode}
+  metadata JSONB,
+  version TEXT,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now(),
+  last_accessed_at TIMESTAMPTZ DEFAULT now(),
+  CONSTRAINT objects_bucket_id_name_unique UNIQUE (bucket_id, name)
+);
+
+ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+
+GRANT ALL ON storage.buckets, storage.objects TO anon, authenticated, service_role;
+`;
+
 export interface PGliteSupabaseHarness {
   db: PGlite;
   queryAsUser: <TRow = Record<string, unknown>>(
@@ -136,6 +178,11 @@ export interface PGliteSupabaseHarness {
     params?: unknown[],
   ) => Promise<Results<TRow>>;
   queryAsAdmin: <TRow = Record<string, unknown>>(
+    sql: string,
+    params?: unknown[],
+  ) => Promise<Results<TRow>>;
+  /** `service_role` session with NO user (`auth.uid()` is NULL), like an Edge Function admin client. */
+  queryAsServiceRole: <TRow = Record<string, unknown>>(
     sql: string,
     params?: unknown[],
   ) => Promise<Results<TRow>>;
@@ -178,6 +225,7 @@ export async function createPGliteSupabaseHarness(): Promise<PGliteSupabaseHarne
   }
 
   await db.exec(SUPABASE_AUTH_BOOTSTRAP_SQL);
+  await db.exec(SUPABASE_STORAGE_STUB_SQL);
   for (const migrationPath of listMigrationFiles()) {
     await db.exec(fs.readFileSync(migrationPath, "utf8"));
   }
@@ -222,6 +270,18 @@ export async function createPGliteSupabaseHarness(): Promise<PGliteSupabaseHarne
         await tx.exec("RESET ROLE;");
         await tx.exec(
           "SELECT set_config('request.jwt.claim.role', 'postgres', true), set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true);",
+        );
+        return tx.query<TRow>(sql, params);
+      });
+    },
+    async queryAsServiceRole<TRow = Record<string, unknown>>(
+      sql: string,
+      params: unknown[] = [],
+    ): Promise<Results<TRow>> {
+      return db.transaction(async (tx) => {
+        await tx.exec("SET LOCAL ROLE service_role;");
+        await tx.exec(
+          "SELECT set_config('request.jwt.claim.role', 'service_role', true), set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '{\"role\":\"service_role\"}', true);",
         );
         return tx.query<TRow>(sql, params);
       });

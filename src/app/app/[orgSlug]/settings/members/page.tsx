@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 
 import { AddMemberForm } from "@/components/organizations/add-member-form";
@@ -13,6 +13,7 @@ import {
   formatOrgMemberRole,
   RoleBadge,
 } from "@/components/workspace/role-badge";
+import { externalLpRedirectTarget } from "@/components/vdr/lp-portal-redirect";
 import {
   getWorkspaceContextBySlug,
   listOrganizationMembers,
@@ -42,6 +43,10 @@ export default async function WorkspaceMembersPage({
   }
 
   const { organization, currentMembership } = context;
+  const lpPortalTarget = externalLpRedirectTarget(currentMembership.role, organization.slug);
+  if (lpPortalTarget) {
+    redirect(lpPortalTarget);
+  }
   const [members, pendingInvitations] = await Promise.all([
     listOrganizationMembers(organization.id),
     currentMembership.canManageMembers

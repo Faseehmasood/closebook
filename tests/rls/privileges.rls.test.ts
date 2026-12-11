@@ -109,9 +109,15 @@ describe("Cycle 2 Retry 1: privileges hold under Supabase-style DEFAULT PRIVILEG
       "funds",
       "lp_contacts",
       "lp_institutions",
+      "lp_portal_access",
       "organization_invitations",
       "organization_members",
       "organizations",
+      "vdr_access_logs",
+      "vdr_document_versions",
+      "vdr_documents",
+      "vdr_folders",
+      "vdr_permissions",
     ]);
     for (const row of tables.rows) {
       expect(row.relrowsecurity).toBe(true);
