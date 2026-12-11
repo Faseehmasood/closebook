@@ -1,7 +1,8 @@
 # Closebook — Frontend & App Router Guide (`docs/FRONTEND.md`)
 
 > **Primary Owner:** `ui-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Cycle 4 status:** pipeline screens and the audit-log UI follow-up are committed on `cycle-4-capital-pipeline` (`ed0df5a`, in PR review); Owner browser QA on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §10.8); other roles pending: see §1.3.
+> **Cycle 5 status:** VDR screens, LP portal and external-LP route isolation are committed on `cycle-5-vdr` (`d3a6ccd`, not yet pushed or merged); two-user browser QA (Owner + External LP) on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §11.6): see §1.4.
+> **Cycle 4 status:** pipeline screens and the audit-log UI follow-up are merged to `main` (`24a5222`); Owner browser QA on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §10.8); other roles pending: see §1.3.
 > **Current State:** Cycle 3 is committed on `main` and its migration is applied to `closebook-dev`, without seed data — Cycle 2 auth/workspace UI plus Funds, LP Directory and LP detail screens (§1.2). Owner and Deal Lead flows were manually checked in the browser on the Alderbrook workspace (`docs/BACKEND.md` §9.7); unobserved checks remain pending (§9.4-9.5). Routes live under `src/app/app/[orgSlug]/**` (the `(workspace)` group in §2 was a plan only).
 
 ---
@@ -46,7 +47,7 @@
 
 Controls follow `getCrmCapabilities` (role + sandbox); the database stays the authority. `external_lp` sees an access-restricted state. The detail `not-found` page links to `/app` (it receives no org slug). Audit labels cover all CRM actions and `member.invitation_revoked`.
 
-### 1.3 Cycle 4 Additions (committed `ed0df5a`, in PR review; Owner browser QA reported, other roles pending)
+### 1.3 Cycle 4 Additions (committed `ed0df5a`, merged in `24a5222`; Owner browser QA reported, other roles pending)
 
 | Route / File | Boundary | Purpose |
 | :--- | :--- | :--- |
@@ -65,6 +66,24 @@ Controls follow `derivePipelineCapabilities` (Deal Lead through `hard_circle`; c
 **Known UI gaps (Cycle 4):** the fund picker on `/pipeline` still lists the first 200 funds only (a deal's "Capital Pipeline" back link to a later fund falls back to the default fund); the LP detail Pipeline section refreshes via `router.refresh()` only (actions revalidate `/pipeline` and `/funds`); the fund archive guard message repeats its wording (cosmetic, observed in Owner QA). Close dialog timeout: deferred (optional).
 
 **Browser QA status (Cycle 4):** Owner walkthrough on hosted `closebook-dev` reported by the user (board/table, stage and amount changes, Planning-to-Raising close guard, close and void with persisted totals, LP detail, audit labels with UTC times, fund archive guard; details in `docs/BACKEND.md` §10.8). Still pending in a browser: Deal Lead, External LP and sandbox; repeated Escape while saving; keyboard-only dialogs and "Move to..." menu; screen-reader output (stage counts); contrast; high-volume partial totals.
+
+### 1.4 Cycle 5 Additions (committed `d3a6ccd` on `cycle-5-vdr`; two-user browser QA reported)
+
+| Route / File | Boundary | Purpose |
+| :--- | :--- | :--- |
+| `/app/[orgSlug]/vdr` (+ `loading`, `error`) | Server page | Internal roles: "Data Room" with fund picker, flat folder panel, document list (share counts from a fund-scoped embed, truncation flagged), draft/failed versions with discard, upload dialog. `external_lp`: the LP portal ("Shared documents") listing only granted documents via `list_lp_shared_vdr_documents`. |
+| `/app/[orgSlug]/vdr/documents/[documentId]` (+ `loading`, `error`, `not-found`) | Server page | Document detail: version list, Owner/Admin controls (share, revoke, `internal_only`, replace, archive), access history. |
+| `/app/[orgSlug]/lps/[institutionId]` | Server section | "Portal access": Owner/Admin link or revoke an external LP user for this institution (one active link per user per org; the picker guards it). |
+| Overview, funds, LPs, LP detail, pipeline, deal detail, members and VDR document detail pages | Server | `externalLpRedirectTarget` redirects `external_lp` to `/vdr` BEFORE any internal reader runs (8 routes; `tests/ui/vdr-pages.test.ts` asserts none of 23 internal readers is called). |
+| `src/components/workspace/workspace-sidebar.tsx` | Server | Internal roles see "Data Room"; `external_lp` sees only "Shared Documents" (desktop and mobile nav). |
+| `src/components/vdr/**` | Mixed (client leaves + pure modules) | Upload dialog (PDF-only, 25 MB client check `checkVdrFile`, begin -> upload -> finalize), `open-pdf-button`, folder/document/draft controls, portal access controls, honest copy (`vdr-copy.ts`), runners and feedback helpers tested in `tests/ui/vdr-handlers.test.ts`. |
+
+- **Open PDF:** the button calls `requestVdrDocumentUrlAction`, which invokes the `vdr-access` Edge Function; the signed URL is opened in a new tab and never stored or logged. A new link is requested on every click (each is a new audited attempt).
+- **Honest copy:** access history labels are only "Access link issued", "Authorized (signing outcome unknown)" and "Link signing failed" (never "Viewed"/"Downloaded"); `VDR_LINK_TTL_COPY` states that the 60-second token is not a hard cutoff (browser cache, CDN, downloaded copies). Upload copy says checks are on declared type and size.
+- **LP portal:** neutral "Shared documents" heading; the empty state says it cannot tell whether the account is not linked yet or is linked with nothing shared (the LP cannot read their link or institution name in v1). No folder names or internal-only documents are shown.
+- **`internal_only` toggle:** turning it on revokes all LP grants; turning it off does not restore them (the UI copy says so).
+- **Discard result:** a discard that returns `status: 'failed'` (object still present) is shown as failed, not as discarded.
+- **Known UI gaps (Cycle 5):** L2, the Safari pop-up behaviour after the async sign call, is untested outside Chrome; after a folder rename the earlier "folder created" banner can remain visible (cosmetic); Deal Lead and sandbox VDR flows were not browser-checked.
 
 **Known UI gaps (Cycle 3):** the pending table caps at 200 rows with no truncation notice (`docs/BACKEND.md` §7); `member-directory-table` keeps `invited` status labels only to satisfy `Record<OrgMemberStatus, ...>` typing; no Playwright E2E yet (Cycle 8).
 
