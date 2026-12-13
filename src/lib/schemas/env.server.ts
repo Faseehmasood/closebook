@@ -52,17 +52,6 @@ export const serverEnvSchema = publicEnvSchema
       emptyStringToUndefined,
       z.enum(["development", "test", "production"]).default("development"),
     ),
-    SUPABASE_SERVICE_ROLE_KEY: z.preprocess(
-      emptyStringToUndefined,
-      z
-        .string()
-        .trim()
-        .min(
-          20,
-          "SUPABASE_SERVICE_ROLE_KEY must be at least 20 characters when provided",
-        )
-        .optional(),
-    ),
     GEMINI_API_KEY: z.preprocess(
       emptyStringToUndefined,
       z
@@ -84,19 +73,6 @@ export const serverEnvSchema = publicEnvSchema
     AUTH_REQUIRE_EMAIL_CONFIRMATION: booleanEnvSchema(true),
   })
   .superRefine((data, ctx) => {
-    if (
-      data.SUPABASE_SERVICE_ROLE_KEY !== undefined &&
-      data.SUPABASE_SERVICE_ROLE_KEY.length > 0 &&
-      data.SUPABASE_SERVICE_ROLE_KEY === data.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["SUPABASE_SERVICE_ROLE_KEY"],
-        message:
-          "SECURITY_VIOLATION: SUPABASE_SERVICE_ROLE_KEY must not match NEXT_PUBLIC_SUPABASE_ANON_KEY",
-      });
-    }
-
     const hasSandboxEmail = data.SANDBOX_DEMO_EMAIL !== undefined;
     const hasSandboxPassword = data.SANDBOX_DEMO_PASSWORD !== undefined;
     if (hasSandboxEmail !== hasSandboxPassword) {
@@ -134,7 +110,6 @@ function readRawServerEnv(): Record<string, string | undefined> {
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NODE_ENV: process.env.NODE_ENV,
-    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     SANDBOX_DEMO_EMAIL: process.env.SANDBOX_DEMO_EMAIL,
     SANDBOX_DEMO_PASSWORD: process.env.SANDBOX_DEMO_PASSWORD,

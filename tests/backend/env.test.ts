@@ -335,12 +335,11 @@ describe("Server environment contract (env.server.ts)", () => {
     Reflect.deleteProperty(globalThis, "window");
   });
 
-  it("allows optional or empty SUPABASE_SERVICE_ROLE_KEY and GEMINI_API_KEY in Cycle 1", () => {
+  it("allows an optional or empty GEMINI_API_KEY", () => {
     const parsed = parseServerEnv({
       NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
       NODE_ENV: undefined,
-      SUPABASE_SERVICE_ROLE_KEY: "",
       GEMINI_API_KEY: "   ",
     });
 
@@ -349,7 +348,6 @@ describe("Server environment contract (env.server.ts)", () => {
       NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
       NEXT_PUBLIC_APP_URL: "http://localhost:3000",
       NODE_ENV: "development",
-      SUPABASE_SERVICE_ROLE_KEY: undefined,
       GEMINI_API_KEY: undefined,
       AUTH_REQUIRE_EMAIL_CONFIRMATION: true,
     });
@@ -360,21 +358,11 @@ describe("Server environment contract (env.server.ts)", () => {
       NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
       NODE_ENV: "production",
-      SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_JWT,
       GEMINI_API_KEY: "synthetic_gemini_key_12345",
     });
 
     expect(valid.NODE_ENV).toBe("production");
-    expect(valid.SUPABASE_SERVICE_ROLE_KEY).toBe(SERVICE_ROLE_JWT);
     expect(valid.GEMINI_API_KEY).toBe("synthetic_gemini_key_12345");
-
-    expect(() =>
-      parseServerEnv({
-        NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
-        SUPABASE_SERVICE_ROLE_KEY: "short_service_key",
-      }),
-    ).toThrow(/SUPABASE_SERVICE_ROLE_KEY/);
 
     expect(() =>
       parseServerEnv({
@@ -393,14 +381,25 @@ describe("Server environment contract (env.server.ts)", () => {
     ).toThrow(/NODE_ENV/);
   });
 
-  it("rejects when SUPABASE_SERVICE_ROLE_KEY matches NEXT_PUBLIC_SUPABASE_ANON_KEY", () => {
-    expect(() =>
-      parseServerEnv({
-        NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
-        SUPABASE_SERVICE_ROLE_KEY: VALID_ANON_JWT,
-      }),
-    ).toThrow(/SECURITY_VIOLATION/);
+  it("drops a service-role key from the parsed server env (the Next app does not take one)", () => {
+    const parsed = parseServerEnv({
+      NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
+      SUPABASE_SERVICE_ROLE_KEY: SERVICE_ROLE_JWT,
+    });
+    expect(Object.keys(parsed)).not.toContain("SUPABASE_SERVICE_ROLE_KEY");
+    expect(JSON.stringify(parsed)).not.toContain(SERVICE_ROLE_JWT);
+  });
+
+  it("no file under src/ references SUPABASE_SERVICE_ROLE_KEY", () => {
+    const srcDir = path.join(process.cwd(), "src");
+    const files = fs
+      .readdirSync(srcDir, { recursive: true, encoding: "utf8" })
+      .map((name) => path.join(srcDir, name))
+      .filter((file) => fs.statSync(file).isFile());
+    expect(files.length).toBeGreaterThan(20);
+    const offenders = files.filter((file) => fs.readFileSync(file, "utf8").includes("SUPABASE_SERVICE_ROLE_KEY"));
+    expect(offenders).toEqual([]);
   });
 
   it("throws defense-in-depth SECURITY_VIOLATION if getServerEnv() is called when window is defined", () => {

@@ -41,3 +41,14 @@ jobs:
 
       - name: Gate 4 — Production Next.js build
         run: npm run build
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: "v2.9.0"
+
+      - name: Gate 5 — Deno type check of Edge Functions
+        run: |
+          for fn in vdr-access sync-ingest sync-connections; do
+            deno check --no-lock --config "supabase/functions/$fn/deno.json" "supabase/functions/$fn/index.ts"
+          done
