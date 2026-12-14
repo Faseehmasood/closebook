@@ -216,7 +216,7 @@ describe("sync connection actions", () => {
 });
 
 describe("sync readers", () => {
-  it("listSyncConnections maps rows, drops invalid ones and returns [] when forbidden", async () => {
+  it("listSyncConnections maps rows, counts invalid ones and throws when refused", async () => {
     const row = {
       id: CONNECTION,
       label: "Feed",
@@ -231,7 +231,8 @@ describe("sync readers", () => {
     };
     responses.push({ data: [row, { ...row, status: "paused" }] });
     const list = await listSyncConnections(ORG);
-    expect(list).toEqual([
+    expect(list.droppedRowCount).toBe(1);
+    expect(list.connections).toEqual([
       {
         id: CONNECTION,
         label: "Feed",
@@ -245,19 +246,41 @@ describe("sync readers", () => {
       },
     ]);
 
-    responses.push({ error: { code: "42501", message: "FORBIDDEN: no" } });
-    expect(await listSyncConnections(ORG)).toEqual([]);
-    responses.push({ error: { code: "XX000", message: "boom" } });
-    await expect(listSyncConnections(ORG)).rejects.toThrow("Unable to load sync connections.");
+    responses.push({ data: [] });
+    expect(await listSyncConnections(ORG)).toEqual({ connections: [], droppedRowCount: 0 });
+  });
+
+  it("readers throw a fixed message, never an empty result, when the read cannot be trusted", async () => {
+    const readers = [
+      { read: (org: string) => listSyncConnections(org), message: "Unable to load sync connections." },
+      { read: (org: string) => listRecentWebhookEvents(org, CONNECTION), message: "Unable to load recent deliveries." },
+    ];
+    for (const { read, message } of readers) {
+      for (const error of [
+        { code: "42501", message: "FORBIDDEN: canary@redwood.example" },
+        { code: "XX000", message: "canary@redwood.example" },
+      ]) {
+        responses.push({ error });
+        await expect(read(ORG)).rejects.toHaveProperty("message", message);
+      }
+      responses.push({ data: null });
+      await expect(read(ORG)).rejects.toHaveProperty("message", message);
+
+      calls = [];
+      await expect(read("not-a-uuid")).rejects.toHaveProperty("message", message);
+      mockGetUser.mockResolvedValueOnce({ data: { user: null }, error: { message: "bad jwt" } });
+      await expect(read(ORG)).rejects.toHaveProperty("message", message);
+      expect(calls).toEqual([]);
+    }
   });
 
   it("listRecentWebhookEvents is tenant and connection scoped and bounded", async () => {
-    responses.push({
-      data: [{ received_at: TS, event_type: "communication.upsert", communication_kind: "email", outcome: "applied" }],
+    const row = { received_at: TS, event_type: "communication.upsert", communication_kind: "email", outcome: "applied" };
+    responses.push({ data: [row, { ...row, outcome: "exploded" }] });
+    expect(await listRecentWebhookEvents(ORG, CONNECTION, 9999)).toEqual({
+      events: [{ receivedAt: TS, eventType: "communication.upsert", communicationKind: "email", outcome: "applied" }],
+      droppedRowCount: 1,
     });
-    expect(await listRecentWebhookEvents(ORG, CONNECTION, 9999)).toEqual([
-      { receivedAt: TS, eventType: "communication.upsert", communicationKind: "email", outcome: "applied" },
-    ]);
     expect(calls.filter((c) => c.method === "eq").map((c) => c.args)).toEqual([
       ["organization_id", ORG],
       ["connection_id", CONNECTION],

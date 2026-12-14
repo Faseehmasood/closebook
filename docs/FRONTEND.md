@@ -1,9 +1,11 @@
 # Closebook — Frontend & App Router Guide (`docs/FRONTEND.md`)
 
 > **Primary Owner:** `ui-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Cycle 5 status:** VDR screens, LP portal and external-LP route isolation are committed on `cycle-5-vdr` (`d3a6ccd`, not yet pushed or merged); two-user browser QA (Owner + External LP) on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §11.6): see §1.4.
+> **Cycle 6 status:** sync screens are built on `cycle-6-communications-sync`; **not merged, not deployed, not browser-checked**: see §1.5.
+> **Cycle 5 status:** VDR screens, LP portal and external-LP route isolation are merged to `main` (`5f90f2b`); two-user browser QA (Owner + External LP) on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §11.6): see §1.4.
 > **Cycle 4 status:** pipeline screens and the audit-log UI follow-up are merged to `main` (`24a5222`); Owner browser QA on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §10.8); other roles pending: see §1.3.
-> **Current State:** Cycle 3 is committed on `main` and its migration is applied to `closebook-dev`, without seed data — Cycle 2 auth/workspace UI plus Funds, LP Directory and LP detail screens (§1.2). Owner and Deal Lead flows were manually checked in the browser on the Alderbrook workspace (`docs/BACKEND.md` §9.7); unobserved checks remain pending (§9.4-9.5). Routes live under `src/app/app/[orgSlug]/**` (the `(workspace)` group in §2 was a plan only).
+> **Routing note:** workspace routes live under `src/app/app/[orgSlug]/**`; the `(workspace)` group in §2 was an early plan only.
+> **Cycle 3 status:** merged; Owner and Deal Lead flows were checked on the Alderbrook workspace (`docs/BACKEND.md` §9.7); unobserved checks remain pending (§9.4-9.5).
 
 ---
 
@@ -67,7 +69,7 @@ Controls follow `derivePipelineCapabilities` (Deal Lead through `hard_circle`; c
 
 **Browser QA status (Cycle 4):** Owner walkthrough on hosted `closebook-dev` reported by the user (board/table, stage and amount changes, Planning-to-Raising close guard, close and void with persisted totals, LP detail, audit labels with UTC times, fund archive guard; details in `docs/BACKEND.md` §10.8). Still pending in a browser: Deal Lead, External LP and sandbox; repeated Escape while saving; keyboard-only dialogs and "Move to..." menu; screen-reader output (stage counts); contrast; high-volume partial totals.
 
-### 1.4 Cycle 5 Additions (committed `d3a6ccd` on `cycle-5-vdr`; two-user browser QA reported)
+### 1.4 Cycle 5 Additions (merged in `5f90f2b`; two-user browser QA reported)
 
 | Route / File | Boundary | Purpose |
 | :--- | :--- | :--- |
@@ -86,6 +88,23 @@ Controls follow `derivePipelineCapabilities` (Deal Lead through `hard_circle`; c
 - **Known UI gaps (Cycle 5):** L2, the Safari pop-up behaviour after the async sign call, is untested outside Chrome; after a folder rename the earlier "folder created" banner can remain visible (cosmetic); Deal Lead and sandbox VDR flows were not browser-checked.
 
 **Known UI gaps (Cycle 3):** the pending table caps at 200 rows with no truncation notice (`docs/BACKEND.md` §7); `member-directory-table` keeps `invited` status labels only to satisfy `Record<OrgMemberStatus, ...>` typing; no Playwright E2E yet (Cycle 8).
+
+---
+
+### 1.5 Cycle 6 Additions (communications sync; no browser check yet)
+Routes live under `src/app/app/[orgSlug]/`:
+
+| Route | Access | Notes |
+| :--- | :--- | :--- |
+| `settings/sync` | `owner`, `admin`; `deal_lead` gets a restricted card with no reader calls | Connections, ingest URL, create/rotate/disable dialogs, recent deliveries (`?connection=`); sandbox is read-only |
+| `communications/unmatched` | `owner`, `admin` | Keyset `?before=` |
+| `communications/[communicationId]` | Internal; RLS decides (withheld = not-found) | Body is plain text in `<pre>`, never HTML |
+| `lps/[institutionId]` | Internal | "Communications" section in its own `Suspense`, `?commBefore=` |
+
+- External LPs are redirected from all three new routes before any reader runs. Sidebar links show for `owner`/`admin` only.
+- **Secret reveal:** dialog state only (`src/hooks/sync-secret-state.ts`), shown once, cleared on close/unmount, never stored, logged or put in a URL. The dialog host sits above page content so revalidation does not unmount it; Escape is blocked and reload asks for confirmation. Known limit (L1): in-app Back is not guarded and discards the secret; rotate to recover.
+- **Honest states:** "Matched when received"; new items appear on reload; failed or partial reads show a warning, never an empty state; no hidden-participant counts (a Deal Lead sees a whole item or nothing).
+- Needs a real browser: secret survives revalidation, clipboard, focus and screen reader, Back/reload behaviour, mobile layout.
 
 ---
 

@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   listLpDeals: vi.fn(),
   listFundDeals: vi.fn(),
   listFundCommitments: vi.fn(),
+  listLpCommunications: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -83,6 +84,9 @@ vi.mock("@/lib/services/pipeline", () => ({
   listLpDeals: mocks.listLpDeals,
   listFundDeals: mocks.listFundDeals,
   listFundCommitments: mocks.listFundCommitments,
+}));
+vi.mock("@/lib/services/communications", () => ({
+  listLpCommunications: mocks.listLpCommunications,
 }));
 vi.mock("@/lib/services/vdr", () => ({
   listVdrFolders: mocks.listVdrFolders,
@@ -382,6 +386,7 @@ describe("external LP routing", () => {
     "listLpPortalLinks",
     "listActiveLpPortalLinksForOrg",
     "listLpSharedVdrDocuments",
+    "listLpCommunications",
   ] as const satisfies readonly (keyof typeof mocks)[];
 
   const orgParams = { params: Promise.resolve({ orgSlug: SLUG }) };

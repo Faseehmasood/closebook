@@ -14,6 +14,7 @@
  *   node tests/integrations/tools/send-synthetic-event.mjs
  *     [--type meeting|email|delete] [--event-id evt_demo_1001] [--id mtg_demo_8842]
  *     [--updated-at 2026-12-11T09:00:00Z] [--subject "..."] [--body-text "..."]
+ *     [--host someone@x.example]          organizer / from (default mira.halvorsen@alderbrook.example)
  *     [--attendee someone@x.example]...   replaces the default external participants
  *     [--repeat 10]                       send N copies in parallel
  *     [--timestamp-offset -600]           sign with a shifted clock (expect 401)
@@ -34,6 +35,7 @@ const { values } = parseArgs({
     "updated-at": { type: "string", default: "2026-12-11T09:00:00Z" },
     subject: { type: "string", default: "Fund III co-investment sync" },
     "body-text": { type: "string", default: "Agenda: allocation timing." },
+    host: { type: "string", default: "mira.halvorsen@alderbrook.example" },
     attendee: { type: "string", multiple: true },
     repeat: { type: "string", default: "1" },
     "timestamp-offset": { type: "string", default: "0" },
@@ -67,12 +69,12 @@ const external = values.attendee ?? [
   "rafael.ortiz@solsticepension.example",
   "assistant@harborview-advisors.example",
 ];
-if (!external.every((email) => email.trim().toLowerCase().endsWith(".example"))) {
+const host = values.host;
+if (![host, ...external].every((email) => email.trim().toLowerCase().endsWith(".example"))) {
   stop("Synthetic data only: every address must end in .example.");
 }
 
 const isEmail = values.type === "email";
-const host = "mira.halvorsen@alderbrook.example";
 const event =
   values.type === "delete"
     ? {

@@ -162,3 +162,29 @@ LP clicks **Open PDF** (`open-pdf-button.tsx`) -> `requestVdrDocumentUrlAction(o
 1. **Why does the Edge Function record `signed` before returning the URL, and what happens if recording fails?** The audit must never miss a URL that was actually handed out. The URL is returned only after `record_vdr_sign_result('signed')` succeeds; if it fails the function returns an error (`record_failed`) and no URL. The cost is that a valid URL may be discarded; the benefit is no unlogged access.
 2. **Why doesn't the access history say "Viewed"?** The server only knows it issued a short-lived link. Whether the PDF was opened, cached or downloaded happens in the browser and on the CDN, outside our logs. Labels are "Access link issued", "Authorized (signing outcome unknown)" and "Link signing failed".
 3. **If an Owner revokes access, can the LP still read the PDF?** New links are refused immediately because `authorize_vdr_access` re-checks the grant on every call. A link issued just before revocation stays valid until its 60 s token expires, and a copy already downloaded or cached cannot be recalled. Individual Supabase signed URLs cannot be revoked; deleting or moving the object, or rotating the signing key project-wide, are the only stronger options.
+
+---
+
+## Cycle 6 — Signed Email & Meeting Sync
+
+### 1. Key Trade-Offs (Option A vs Option B)
+- **Edge-managed AES-GCM (A) vs Supabase Vault (B).** Chose A: a SQL bug or dump alone yields no usable key, and it is testable locally. Cost: we own the master key and its backup.
+- **One atomic ingest RPC (A) vs several writes from the function (B).** Chose A: receipt, communication and participants commit together.
+- **Withhold the whole item from Deal Leads when anyone is unknown (A) vs mask participants (B).** Chose A: a body or signature can expose the address that masking hid.
+- **Match at ingest (A) vs re-match on every CRM edit (B).** Chose A, and say so in the UI.
+
+### 2. Reviewer Lessons — Mistakes Caught & Why They Matter
+1. **Wrong master key looked like a forged request:** 401 tells senders not to retry, so events would be lost. Now a key check value gives a retryable 500.
+2. **A kill switch could be starved:** overlapping `FOR SHARE` locks can keep `FOR UPDATE` waiting. A fair advisory lock queues them.
+3. **The fix introduced a cross-tenant delay:** the exclusive lock was taken before checking ownership. Review fixes need review too.
+4. **A failed read looked like an empty list:** an active (maybe leaked) connection could be invisible and impossible to disable. Readers now throw or report dropped rows.
+5. **Spec contradiction:** `GREATEST(timestamps)` plus frozen tombstones could not converge in both arrival orders. Caught before coding.
+
+### 3. End-to-End Flow Trace (a signed meeting arrives)
+Sender signs the bytes -> `sync-ingest` checks headers and time window, reads at most 128 KiB, loads ciphertext, checks the master key, decrypts, verifies HMAC, parses with Zod -> `ingest_sync_event` re-checks the connection under lock, records the event, upserts the communication, matches participants -> RLS decides who sees it -> the LP page reader shows it on the next load.
+
+### 4. Interview Questions & Model Answers
+1. **Why check the connection again inside the database after the function verified the signature?** It could be rotated or disabled in between; the check and the write share one transaction and lock.
+2. **Why is the signature computed over raw bytes, not parsed JSON?** Re-serialising changes bytes; verifying first also avoids parsing untrusted input.
+3. **Provider sends "delete" before "create". What happens?** A content-free tombstone is written; the late create is ignored, so deleted data cannot come back.
+

@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 5 (VDR) is built on `cycle-5-vdr` (Phase 1 backend `37e5aa6`, Phase 2 UI `d3a6ccd`), not yet pushed or merged: see §11. Cycle 4 is merged to `main` (`24a5222`, §10). All four migrations (`20261203000001`, `20261208000001`, `20261209000001`, `20261210000001`) and the `vdr-access` Edge Function are deployed to `closebook-dev`, without seed data. Hosted catalog results: Cycle 3 in §9.6, Cycle 4 in §10.7, Cycle 5 in §11.6; browser QA: Cycle 3 in §9.7, Cycle 4 Owner in §10.8, Cycle 5 two-user in §11.6. `604` Vitest tests in `43` files. Cycle 4 F1 two-connection check: still NOT RUN. Cycle 2 follow-ups are in §7.
+> **Current State:** Cycle 5 (VDR) is merged to `main` (`5f90f2b`) and deployed to `closebook-dev` (§11). Cycle 6 (communications sync, §12) is built on `cycle-6-communications-sync` and is **not pushed, merged or deployed**. Hosted `closebook-dev` holds the four Cycle 2-5 migrations and `vdr-access`, without seed data. `870` Vitest tests in `53` files. Cycle 4 F1 two-connection check: still NOT RUN. Cycle 2 follow-ups are in §7.
 
 ---
 
@@ -41,7 +41,7 @@
 2. **Funds & LP CRM (Cycle 3, done):** `funds`, `lp_institutions`, `lp_contacts` (§9)
 3. **Pipeline & Commitments (Cycle 4, done, merged):** `deals`, `deal_commitments`, `deal_stage_events` (§10)
 4. **Virtual Data Room (Cycle 5, built, deployed to `closebook-dev`):** `lp_portal_access`, `vdr_folders`, `vdr_documents`, `vdr_document_versions`, `vdr_permissions`, `vdr_access_logs` + private Storage bucket `vdr-documents` (§11)
-5. **Communications & Sync (Cycle 6):** `webhook_events`, `communications`, `communication_participants`
+5. **Communications & Sync (Cycle 6, built, not deployed):** `sync_connections`, `communications`, `communication_participants`, `webhook_events` (§12)
 6. **AI Deal Intelligence (Cycle 7):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed')`)
 7. **Investor Roadshows (Cycle 8):** `roadshows`, `roadshow_meetings`, `meeting_briefs`
 
@@ -90,6 +90,10 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 | `vdr_document_versions` | `organization_id` | `owner`, `admin`, `deal_lead` | RPCs `begin_vdr_upload` (`owner`, `admin`, `deal_lead`), `begin_vdr_replacement` (`owner`, `admin`) | RPC `finalize_vdr_upload` (uploader or `owner`/`admin`); discard via Edge Function + service_role RPC | No grant | Status `pending -> available/failed/discarding -> discarded`; `available`/`discarded` are final; upload window 1 h | 5 |
 | `vdr_permissions` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `share_vdr_document` (`owner`, `admin`) | RPC `revoke_vdr_permission` (`owner`, `admin`) | No grant | Document-level grants to an LP institution; revoked when the document becomes `internal_only` | 5 |
 | `vdr_access_logs` | `organization_id` | `owner`, `admin`, `deal_lead` | RPC `authorize_vdr_access` (`authorized`); service_role RPC `record_vdr_sign_result` (`signed`/`sign_failed`) | Never | Never | Append-only; one `authorized` + at most one terminal row per attempt (partial unique indexes + composite self-FK) | 5 |
+| `sync_connections` | `organization_id` | No table grant; `list_sync_connections` (`owner`, `admin`) | RPC `create_sync_connection` (`owner`, `admin`, max 10 active) | RPCs `rotate_…`, `disable_…` (`owner`, `admin`) | Never while org exists | Ciphertext only; disable erases key material; sandbox locked | 6 |
+| `communications` | `organization_id` | `owner`, `admin` (live rows); `deal_lead` only if `matched` AND `unknown_participant_count = 0` | `ingest_sync_event` (service_role) only | Ingest only; tombstone frozen | Org cascade only | Ingest-core flag guard; 64 KiB text | 6 |
+| `communication_participants` | `organization_id` | `owner`, `admin`; `deal_lead` only if `deal_lead_visible` | Ingest only | Only `lp_contact_id` -> NULL on contact delete | Ingest rewrite / cascade | `deal_lead_visible` written atomically with the parent | 6 |
+| `webhook_events` | `organization_id` | `owner`, `admin` | Ingest only | Never | Org cascade only | Append-only ledger; no payload, text or addresses | 6 |
 | Bucket `vdr-documents` | path `org/{org}/doc/{doc}/v/{version}.pdf` | None for clients (signed URLs only) | `authenticated`: own pending upload path only (`private.vdr_can_insert_object`) | None | None for clients (discard runs in the Edge Function) | Private, 25 MB, `allowed_mime_types = application/pdf` (declared type) | 5 |
 
 ---
@@ -97,7 +101,7 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 ## 5. Server Action, Webhook & HITL AI Contract Standards
 
 1. **User-Facing Server Actions (`src/actions/**`):** Cookie-bound `createServerSupabaseClient()` ONLY (never `service_role`), Zod `safeParse` validation first, returning `ActionResult<T>` without leaking SQL/stack traces.
-2. **Webhooks & Sync (`src/app/api/webhooks/**`, `src/lib/sync/**`, `supabase/functions/**`):** `import "server-only"`, constant-time raw-body HMAC verification before admin DB access, provider-ID `ON CONFLICT` idempotency, and explicit `.eq("organization_id", verifiedOrganizationId)` scoping.
+2. **Webhooks & Sync (`supabase/functions/**`, `src/app/api/webhooks/**`, `src/lib/sync/**`):** constant-time raw-body HMAC verification before any write, provider-ID idempotency, organization derived from the verified connection (never the payload). Next.js receivers also need `import "server-only"` (not applicable to Deno). Cycle 6 reads ciphertext with service_role before verification (approved); all writes happen after it.
 3. **Gemini HITL Pipeline (`src/lib/ai/**`):** `@google/genai` structured JSON schema + Zod re-validation, writing strictly to `ai_suggestions` with `status = 'pending'` and verbatim source quotes. Live deal/commitment mutations require an explicit authenticated user approval action + `audit_logs` record.
 
 ---
@@ -111,7 +115,8 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 - [x] *(Cycle 3)* Done for `funds`, `lp_institutions`, `lp_contacts`.
 - [x] *(Cycle 4)* Done for `deals`, `deal_commitments`, `deal_stage_events` (migration applied to `closebook-dev`).
 - [x] *(Cycle 5)* Done for the 6 VDR tables; service_role used only inside `supabase/functions/vdr-access` after `getClaims()` and a user-scoped authorization RPC; never in `src/`.
-- [ ] *(Cycle 6+)* Repeat for every new tenant table.
+- [x] *(Cycle 6)* Done for the four sync tables (PGlite).
+- [ ] *(Cycle 7+)* Repeat for every new tenant table.
 
 ---
 
@@ -363,3 +368,58 @@ Workspace **Alderbrook Capital Partners**, fund **QA Test Fund I**, LP/investor 
   - LP institution name in the portal needs a migration (§11.5).
   - Not checked in a browser: Deal Lead VDR flows, sandbox VDR, Safari/Firefox.
   - Cycle 4 F1 two-connection concurrency check: still **NOT RUN** (§10.6).
+
+---
+
+## 12. Cycle 6 — Signed Email & Meeting Sync (branch `cycle-6-communications-sync`; migration `20261211000001`; NOT deployed)
+
+Scope: a **synthetic** provider only. No Gmail/Outlook OAuth, sending, attachments, HTML, manual matching or AI.
+
+### 12.1 Endpoints
+- **`sync-ingest`** (`verify_jwt = false`): headers `X-Closebook-Connection` (strict UUID), `-Key-Version`, `-Timestamp` (unix s), `-Signature: v1=<hex>`. Signature = HMAC-SHA256(secret, `v1:<ts>:<connection>:<keyVersion>:` + raw body bytes). Order: headers -> ±300 s window -> streamed body capped at 128 KiB (with or without `Content-Length`) -> key lookup -> master-key check -> decrypt -> HMAC -> UTF-8/JSON/Zod -> `ingest_sync_event`.
+- Responses: 200 `accepted` (`applied`, `duplicate`, `stale_ignored`, `deleted`, `tombstoned`, `already_deleted`, `ignored_after_delete`); 401 one uniform body; 409 `EVENT_ID_CONFLICT`; 413; 422 (incl. `BODY_TEXT_TOO_LARGE`, any `organization_id`); 500 retryable. Logs carry an allow-list of ids and outcomes only.
+- **`sync-connections`** (`verify_jwt = true` + `getClaims()`): `create` / `rotate`, user-scoped RPCs, no service_role. The secret is returned once. Disable is a direct RPC from a Server Action.
+
+### 12.2 Keys, rotation and master-key recovery
+- AES-256-GCM, AAD = org | connection | key version; master key `SYNC_KEY_ENCRYPTION_KEY` (32 random bytes, base64) is an Edge secret. Back it up.
+- Rotation: 24 h grace (default) or `none` for a suspected leak. Disable is one-way and erases key material.
+- `kek_check` (truncated, domain-separated SHA-256 of the master key) is stored per connection. On mismatch or unsupported `kek_version`, ingest returns **500** and logs `master_key_mismatch`.
+- **Runbook for `master_key_mismatch`: restore the OLD master key** (`supabase secrets set`). Senders retry, so nothing is lost. Do **not** rotate connections under the wrong key: old-secret deliveries would get a non-retryable 401, and the 24 h grace would not help because the previous ciphertext is still under the old master key.
+- Master-key rotation is not built; it needs a `previous_kek_version` column first.
+
+### 12.3 Ordering, idempotency and locking
+- Event id and communication id are scoped to the connection. Same event id and content = `duplicate`; different content = 409. Upserts apply only if `(provider_updated_at, event_id)` is strictly newer.
+- **Delete wins and is final.** A delete always tombstones an active row and stores the delete event's own `updated_at`. A later upsert is `ignored_after_delete`; no UPDATE touches a tombstone. (L4: two deletes keep whichever arrived first; hidden, so accepted.)
+- The tombstone keeps ids and timestamps only; text and participants are removed.
+- Locks: ingest takes a shared advisory lock then `FOR SHARE`; rotate/disable check ownership **without a lock**, then take the exclusive advisory lock and `FOR UPDATE`, so a waiting disable is not starved and a foreign tenant's id cannot throttle ingest. Ingest has `lock_timeout = '5s'` (retryable 500).
+
+### 12.4 Matching and visibility
+- Exact `lower(btrim(email))` match to an active contact under an active institution; 2+ = `ambiguous`; internal member; else `unknown`. Matching happens at ingest only ("Matched when received").
+- **Deal Lead rule (strict):** visible only if matched AND `unknown_participant_count = 0`, enforced on both tables. Known limit: the body of a visible item can still quote a third-party address.
+
+### 12.5 Accepted risks and deferrals
+- **No rate limiting** (deferred). A well-formed unauthenticated request costs one key lookup, and timing can hint that a connection id exists.
+- **N2:** during a master-key misconfiguration (or a junk `kek_check` an Owner created) an unauthenticated caller sees 500 instead of 401 for that id. No secret is revealed.
+- `webhook_events` retention is **30 days by policy; the purge job is not built**.
+
+### 12.6 Local evidence
+Gates on the final tree: `tsc` 0, `npm run lint` 0, `npm test` 0 (`870` tests, `53` files), `deno check` 0 for all three functions, `npm run build` 0 (copy without `.env.local`, placeholder env). Security review: Phase 1 PASS (M1, M2, then N1 fixed), Phase 2 PASS (M1 fixed). CI has not run (nothing pushed).
+
+### 12.7 PENDING / NOT YET RUN
+- Hosted deploy, grants/catalog checks and the manual checks below.
+- Real Deno streaming and `cancel()`; hosted gateway behaviour with `verify_jwt = false`; bundling of `../_shared`; `getClaims()`; secret injection; PostgREST cursor/timestamp formats.
+- Two-session concurrency: parallel duplicates, rotate/disable racing ingest, lock fairness, deadlock freedom.
+
+### 12.8 Deploy and manual QA (user runs; synthetic data only)
+1. `supabase link --project-ref apyrbibwovzhpvviagqm`, then `supabase db push`.
+2. Set `SYNC_KEY_ENCRYPTION_KEY` (32 random bytes, base64) with `supabase secrets set`; store a copy in a password manager.
+3. `supabase functions deploy sync-connections`; `supabase functions deploy sync-ingest --no-verify-jwt`. Confirm in the dashboard that only `sync-ingest` has JWT verification off.
+4. Contacts: `dana.whitfield@beaconendowment.example` (Beacon Endowment), `rafael.ortiz@solsticepension.example` (Solstice Municipal Pension). Create a connection and set `CLOSEBOOK_SYNC_SIGNING_SECRET`, `_INGEST_URL`, `_CONNECTION_ID`, `_KEY_VERSION`.
+5. Clean meeting: `node tests/integrations/tools/send-synthetic-event.mjs --host dana.whitfield@beaconendowment.example --attendee rafael.ortiz@solsticepension.example --event-id evt_clean_1 --id mtg_clean_1` -> `applied`; Owner and Deal Lead see it on both LP timelines.
+6. Unknown attendee: run with defaults -> Owner sees 4 participants; Deal Lead sees nothing and the direct URL is not-found.
+7. Repeat -> `duplicate`; same `--event-id` with `--subject x` -> 409; new event id with older `--updated-at` -> `stale_ignored`; `--type delete` -> gone for both; later upsert -> `ignored_after_delete`.
+8. `--tamper` -> 401; `--timestamp-offset -600` -> 401; `--pad-bytes 200000 --chunked` -> 413 (a connection reset is possible; record it).
+9. Rotate 24 h (old and new keys accepted), rotate `none` (old 401), disable (401).
+10. `--repeat 10` with a new event id -> exactly one `applied`, nine `duplicate`.
+11. Commit-order check (L7): start a burst, click Disable, wait for it to succeed, then send again -> must be 401. Do not compare `received_at` with `disabled_at`: both are transaction start times.
+12. Roles and UI: Deal Lead has no sync/unmatched links and gets restricted cards with no `list_sync_connections` call; External LP is redirected from all three routes; sandbox writes are disabled; HTML in a body shows as text; function logs contain only allowed fields.

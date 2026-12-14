@@ -110,34 +110,64 @@ export async function invokeSyncConnections(
   return { ok: true, data: result.data };
 }
 
-/** Owner/admin only (the RPC enforces it); everyone else gets an empty list. */
-export async function listSyncConnections(organizationId: string): Promise<SyncConnectionDTO[]> {
-  const org = uuidSchema.safeParse(organizationId);
-  const verified = org.success ? await getVerifiedRequestAuth() : null;
-  if (!org.success || !verified) return [];
-
-  const { data, error } = await verified.supabase.rpc("list_sync_connections", { p_org: org.data });
-  if (error) {
-    if (mapSyncError(error) === "FORBIDDEN") return [];
-    throw new Error("Unable to load sync connections.");
-  }
-  const rows: unknown[] = Array.isArray(data) ? data : [];
-  return rows.flatMap((row) => {
-    const mapped = mapSyncConnectionRow(row);
-    return mapped ? [mapped] : [];
-  });
+export interface SyncConnectionListResult {
+  connections: SyncConnectionDTO[];
+  /** Rows that failed validation and were left out. */
+  droppedRowCount: number;
 }
 
-/** Newest deliveries of one connection. RLS: owner/admin only. */
+export interface WebhookEventListResult {
+  events: WebhookEventDTO[];
+  /** Rows that failed validation and were left out. */
+  droppedRowCount: number;
+}
+
+const CONNECTIONS_LOAD_ERROR = "Unable to load sync connections.";
+const EVENTS_LOAD_ERROR = "Unable to load recent deliveries.";
+
+function mapRows<T>(
+  data: unknown,
+  map: (row: unknown) => T | null,
+  errorMessage: string,
+): { items: T[]; droppedRowCount: number } {
+  if (!Array.isArray(data)) throw new Error(errorMessage);
+  const rows: unknown[] = data;
+  const items = rows.flatMap((row) => {
+    const mapped = map(row);
+    return mapped ? [mapped] : [];
+  });
+  return { items, droppedRowCount: rows.length - items.length };
+}
+
+/**
+ * Owner/admin only (the RPC enforces it). Never answers "no connections" for a request it
+ * could not verify or was refused: every such case throws a fixed, PII-free message.
+ */
+export async function listSyncConnections(organizationId: string): Promise<SyncConnectionListResult> {
+  const org = uuidSchema.safeParse(organizationId);
+  const verified = org.success ? await getVerifiedRequestAuth() : null;
+  if (!org.success || !verified) throw new Error(CONNECTIONS_LOAD_ERROR);
+
+  const { data, error } = await verified.supabase.rpc("list_sync_connections", { p_org: org.data });
+  if (error) throw new Error(CONNECTIONS_LOAD_ERROR);
+
+  const { items, droppedRowCount } = mapRows(data, mapSyncConnectionRow, CONNECTIONS_LOAD_ERROR);
+  return { connections: items, droppedRowCount };
+}
+
+/**
+ * Newest deliveries of one connection. RLS limits rows to owner/admin (other roles read zero
+ * rows, not an error). Unverifiable requests and query errors throw.
+ */
 export async function listRecentWebhookEvents(
   organizationId: string,
   connectionId: string,
   limit: number = WEBHOOK_EVENTS_DEFAULT_LIMIT,
-): Promise<WebhookEventDTO[]> {
+): Promise<WebhookEventListResult> {
   const org = uuidSchema.safeParse(organizationId);
   const connection = uuidSchema.safeParse(connectionId);
   const verified = org.success && connection.success ? await getVerifiedRequestAuth() : null;
-  if (!org.success || !connection.success || !verified) return [];
+  if (!org.success || !connection.success || !verified) throw new Error(EVENTS_LOAD_ERROR);
 
   const safeLimit =
     Number.isInteger(limit) && limit >= 1
@@ -151,11 +181,8 @@ export async function listRecentWebhookEvents(
     .eq("connection_id", connection.data)
     .order("received_at", { ascending: false })
     .limit(safeLimit);
-  if (error) throw new Error("Unable to load recent deliveries.");
+  if (error) throw new Error(EVENTS_LOAD_ERROR);
 
-  const rows: unknown[] = Array.isArray(data) ? data : [];
-  return rows.flatMap((row) => {
-    const mapped = mapWebhookEventRow(row);
-    return mapped ? [mapped] : [];
-  });
+  const { items, droppedRowCount } = mapRows(data, mapWebhookEventRow, EVENTS_LOAD_ERROR);
+  return { events: items, droppedRowCount };
 }

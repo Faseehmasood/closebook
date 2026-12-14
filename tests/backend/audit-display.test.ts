@@ -28,7 +28,7 @@ describe("audit action labels", () => {
     expect(AUDIT_ACTION_LABELS["member.accepted"]).toBe("Invitation Consent Accepted");
     expect(AUDIT_ACTION_LABELS["lp_contact.deleted"]).toBe("LP Contact Deleted");
     expect(AUDIT_ACTION_LABELS["sandbox.seeded"]).toBe("Synthetic Sandbox Seeded");
-    expect(Object.keys(AUDIT_ACTION_LABELS)).toHaveLength(28);
+    expect(Object.keys(AUDIT_ACTION_LABELS)).toHaveLength(31);
   });
 
   it("labels all six Cycle 4 deal actions and falls back to the raw action", () => {
@@ -124,6 +124,48 @@ describe("summarizeAuditEntry", () => {
     expect(s.contextChips[0]).toEqual({ key: "Fund id", value: "11111111…" });
     expect(JSON.stringify(s)).not.toContain(ID);
     expect(JSON.stringify(s)).not.toContain("1111-4222");
+  });
+
+  it("labels the sync connection actions and shows only key version and grace", () => {
+    const summary = (action: string, metadata: Record<string, unknown>) =>
+      summarizeAuditEntry(log(action, { connection_id: ID, ...metadata }, ID));
+
+    expect(summary("sync_connection.created", { key_version: 1 })).toEqual({
+      label: "Sync Connection Created",
+      changedFields: [],
+      contextChips: [{ key: "Key version", value: "1" }],
+    });
+    expect(summary("sync_connection.key_rotated", { key_version: 2, grace_seconds: 86400 })).toEqual({
+      label: "Sync Signing Key Rotated",
+      changedFields: [],
+      contextChips: [
+        { key: "Key version", value: "2" },
+        { key: "Old key grace", value: "24 hours" },
+      ],
+    });
+    expect(summary("sync_connection.key_rotated", { grace_seconds: 0 }).contextChips).toEqual([
+      { key: "Old key grace", value: "None" },
+    ]);
+    expect(summary("sync_connection.disabled", {})).toEqual({
+      label: "Sync Connection Disabled",
+      changedFields: [],
+      contextChips: [],
+    });
+  });
+
+  it("never renders label, key material or ids on sync connection entries", () => {
+    const s = summarizeAuditEntry(
+      log("sync_connection.key_rotated", {
+        connection_id: ID,
+        label: "Canary mailbox",
+        current_key_ciphertext: "QUJD",
+        current_key_iv: "REVG",
+        kek_check: "0123456789abcdef",
+        key_version: "canary-version",
+        grace_seconds: -1,
+      }),
+    );
+    expect(s.contextChips).toEqual([]);
   });
 
   it("humanizes enum-like values", () => {

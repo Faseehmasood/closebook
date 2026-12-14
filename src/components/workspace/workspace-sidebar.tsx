@@ -12,10 +12,14 @@ import {
   Landmark,
   LayoutDashboard,
   Lock,
+  Mail,
+  RefreshCw,
   Shield,
   Users,
 } from "lucide-react";
 
+import { unmatchedHref } from "@/components/communications/communication-href";
+import { canManageSync, syncSettingsHref } from "@/components/sync/sync-view";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/utils";
 import { RoleBadge } from "@/components/workspace/role-badge";
@@ -51,6 +55,28 @@ function crmNavItems(
     { label: "LP Directory", href: `/app/${orgSlug}/lps`, icon: Users },
     { label: "Capital Pipeline", href: `/app/${orgSlug}/pipeline`, icon: Kanban },
     { label: "Data Room", href: `/app/${orgSlug}/vdr`, icon: FolderLock },
+  ];
+}
+
+/** Owner / Admin only; every other role gets no links at all. */
+function syncNavItems(
+  orgSlug: string,
+  role: OrgMemberRole,
+): ReadonlyArray<{ label: string; href: string; activeRoot: string; icon: typeof Mail }> {
+  if (!canManageSync(role)) return [];
+  return [
+    {
+      label: "Communications",
+      href: unmatchedHref(orgSlug),
+      activeRoot: `/app/${orgSlug}/communications`,
+      icon: Mail,
+    },
+    {
+      label: "Email & meeting sync",
+      href: syncSettingsHref(orgSlug),
+      activeRoot: syncSettingsHref(orgSlug),
+      icon: RefreshCw,
+    },
   ];
 }
 
@@ -238,6 +264,34 @@ export function WorkspaceSidebar({
           })}
         </div>
 
+        {canManageSync(role) ? (
+          <div className="space-y-1">
+            <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Email &amp; Meetings
+            </p>
+            {syncNavItems(orgSlug, role).map((item) => {
+              const Icon = item.icon;
+              const isActive = isPathWithin(pathname, item.activeRoot);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isActive
+                      ? "bg-primary text-primary-foreground shadow-sm"
+                      : "text-foreground hover:bg-secondary",
+                  )}
+                >
+                  <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        ) : null}
+
         {/* Upcoming Domain Modules */}
         <div className="space-y-1">
           <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -386,6 +440,27 @@ export function WorkspaceMobileNav({
             <Lock aria-hidden="true" className="h-3.5 w-3.5" />
             <span>{item.label} (restricted)</span>
           </span>
+        );
+      })}
+
+      {syncNavItems(orgSlug, role).map((item) => {
+        const Icon = item.icon;
+        const isActive = isPathWithin(pathname, item.activeRoot);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={isActive ? "page" : undefined}
+            className={cn(
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+              isActive
+                ? "bg-primary text-primary-foreground"
+                : "text-foreground hover:bg-secondary",
+            )}
+          >
+            <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>{item.label}</span>
+          </Link>
         );
       })}
     </nav>
