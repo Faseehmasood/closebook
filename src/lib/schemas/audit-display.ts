@@ -43,6 +43,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "deal.close_recorded": "Close Recorded",
   "deal.commitment_voided": "Commitment Voided",
   "deal.released": "Open Amount Released",
+  // Cycle 6: written by private.trg_sync_connections_audit.
+  "sync_connection.created": "Sync Connection Created",
+  "sync_connection.key_rotated": "Sync Signing Key Rotated",
+  "sync_connection.disabled": "Sync Connection Disabled",
 };
 
 export function formatAuditActionLabel(action: string): string {
@@ -130,6 +134,23 @@ function toChipValue(key: string, raw: string | number | boolean): string | null
   return String(raw);
 }
 
+/**
+ * Sync connection rows sit next to key material, so their chips are an allowlist: anything
+ * other than the two scalars the trigger writes (label, ciphertext, IV, ids) is never shown.
+ */
+function toSyncConnectionChips(metadata: Record<string, unknown>): { key: string; value: string }[] {
+  const chips: { key: string; value: string }[] = [];
+  const version = z.number().int().positive().safeParse(metadata["key_version"]);
+  if (version.success) chips.push({ key: "Key version", value: String(version.data) });
+  const grace = z.number().int().nonnegative().safeParse(metadata["grace_seconds"]);
+  if (grace.success) {
+    const value =
+      grace.data === 0 ? "None" : grace.data % 3600 === 0 ? `${grace.data / 3600} hours` : `${grace.data} seconds`;
+    chips.push({ key: "Old key grace", value });
+  }
+  return chips;
+}
+
 export interface AuditEntrySummary {
   label: string;
   /** Human column labels, deduped, stable order; may end with `+N more`. */
@@ -163,6 +184,14 @@ export function summarizeAuditEntry(log: AuditLogDTO): AuditEntrySummary {
           `+${labels.length - MAX_CHANGED_FIELDS_SHOWN} more`,
         ]
       : labels;
+
+  if (log.action.startsWith("sync_connection.")) {
+    return {
+      label: formatAuditActionLabel(log.action),
+      changedFields,
+      contextChips: toSyncConnectionChips(metadata),
+    };
+  }
 
   const contextChips: { key: string; value: string }[] = [];
   for (const [key, raw] of Object.entries(metadata)) {

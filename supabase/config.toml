@@ -31,3 +31,13 @@ double_confirm_changes = true
 # function runs; the function verifies the caller again and re-checks access via RPC.
 [functions.vdr-access]
 verify_jwt = true
+
+# Cycle 6 connection management: user-called, so the gateway requires a JWT.
+[functions.sync-connections]
+verify_jwt = true
+
+# Cycle 6 ingest: the ONLY function without gateway JWT verification. External
+# senders have no Supabase session; the function authenticates every request by
+# HMAC-SHA256 over the timestamp and the original body bytes.
+[functions.sync-ingest]
+verify_jwt = false

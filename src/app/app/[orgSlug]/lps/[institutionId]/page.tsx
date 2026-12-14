@@ -4,6 +4,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
+import { firstParam } from "@/components/communications/communication-href";
+import { LpCommunicationsSkeleton } from "@/components/communications/communication-skeletons";
+import { LpCommunicationsSection } from "@/components/communications/lp-communications-section";
 import { ContactList } from "@/components/crm/contact-list";
 import { InstitutionControls } from "@/components/crm/institution-controls";
 import {
@@ -26,7 +29,7 @@ import {
   formatExactCurrencyFromCents,
   type SupportedCurrency,
 } from "@/lib/schemas/common";
-import type { LpInstitutionDTO } from "@/lib/schemas/crm";
+import type { LpInstitutionDTO, RawSearchParams } from "@/lib/schemas/crm";
 import {
   getCrmCapabilities,
   getLpInstitutionDetail,
@@ -80,10 +83,15 @@ async function LpPipelineResults({
 
 export default async function LpInstitutionPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string; institutionId: string }>;
+  searchParams?: Promise<RawSearchParams>;
 }): Promise<React.JSX.Element> {
-  const { orgSlug, institutionId } = await params;
+  const [{ orgSlug, institutionId }, rawSearchParams = {}] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const context = await getWorkspaceContextBySlug(orgSlug);
   if (!context) {
     notFound();
@@ -227,6 +235,18 @@ export default async function LpInstitutionPage({
           orgSlug={organization.slug}
           organizationId={organization.id}
           institution={institution}
+        />
+      </React.Suspense>
+
+      <React.Suspense
+        key={`communications-${institution.id}-${firstParam(rawSearchParams["commBefore"]) ?? ""}`}
+        fallback={<LpCommunicationsSkeleton />}
+      >
+        <LpCommunicationsSection
+          orgSlug={organization.slug}
+          organizationId={organization.id}
+          institutionId={institution.id}
+          searchParams={rawSearchParams}
         />
       </React.Suspense>
     </div>

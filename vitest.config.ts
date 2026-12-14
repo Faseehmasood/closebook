@@ -21,6 +21,8 @@ export default defineConfig({
   ],
   test: {
     environment: "node",
+    // PGlite setup applies every migration; under load it can exceed the 10s default.
+    hookTimeout: 30_000,
     // Cap worker processes: parallel PGlite WASM suites crash workers on Windows.
     poolOptions: {
       forks: {
