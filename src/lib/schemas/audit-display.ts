@@ -47,6 +47,12 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "sync_connection.created": "Sync Connection Created",
   "sync_connection.key_rotated": "Sync Signing Key Rotated",
   "sync_connection.disabled": "Sync Connection Disabled",
+  // Cycle 7: written by the AI suggestion RPCs and the source-change trigger.
+  "ai_suggestion.requested": "AI Extraction Requested",
+  "ai_suggestion.approved": "AI Suggestion Approved",
+  "ai_suggestion.edited_and_approved": "AI Suggestion Edited and Approved",
+  "ai_suggestion.dismissed": "AI Suggestion Dismissed",
+  "ai_suggestion.superseded": "AI Suggestion Superseded",
 };
 
 export function formatAuditActionLabel(action: string): string {
@@ -151,6 +157,19 @@ function toSyncConnectionChips(metadata: Record<string, unknown>): { key: string
   return chips;
 }
 
+/**
+ * AI suggestion rows sit next to communication text and amounts, so their chips are an
+ * allowlist too: the model name and the shortened deal id, nothing else.
+ */
+function toAiSuggestionChips(metadata: Record<string, unknown>): { key: string; value: string }[] {
+  const chips: { key: string; value: string }[] = [];
+  const model = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/).safeParse(metadata["model"]);
+  if (model.success) chips.push({ key: "Model", value: model.data });
+  const dealId = z.string().regex(UUID_PATTERN).safeParse(metadata["deal_id"]);
+  if (dealId.success) chips.push({ key: "Deal", value: shortenId(dealId.data) });
+  return chips;
+}
+
 export interface AuditEntrySummary {
   label: string;
   /** Human column labels, deduped, stable order; may end with `+N more`. */
@@ -190,6 +209,14 @@ export function summarizeAuditEntry(log: AuditLogDTO): AuditEntrySummary {
       label: formatAuditActionLabel(log.action),
       changedFields,
       contextChips: toSyncConnectionChips(metadata),
+    };
+  }
+
+  if (log.action.startsWith("ai_suggestion.")) {
+    return {
+      label: formatAuditActionLabel(log.action),
+      changedFields: [],
+      contextChips: toAiSuggestionChips(metadata),
     };
   }
 

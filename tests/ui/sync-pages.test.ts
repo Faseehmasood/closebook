@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   listUnmatchedCommunications: vi.fn(),
   getCommunicationDetail: vi.fn(),
   listLpCommunications: vi.fn(),
+  listSuggestionsForCommunication: vi.fn(),
+  listAnalyzableDeals: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -26,6 +28,15 @@ vi.mock("@/actions/sync-connections", () => ({
   createSyncConnectionAction: vi.fn(),
   rotateSyncConnectionKeyAction: vi.fn(),
   disableSyncConnectionAction: vi.fn(),
+}));
+vi.mock("@/actions/ai-suggestions", () => ({
+  analyzeCommunicationAction: vi.fn(),
+  approveAiSuggestionAction: vi.fn(),
+  dismissAiSuggestionAction: vi.fn(),
+}));
+vi.mock("@/lib/services/ai-suggestions", () => ({
+  listSuggestionsForCommunication: mocks.listSuggestionsForCommunication,
+  listAnalyzableDeals: mocks.listAnalyzableDeals,
 }));
 vi.mock("@/lib/services/organizations", () => ({
   getWorkspaceContextBySlug: mocks.getWorkspaceContextBySlug,
@@ -130,6 +141,8 @@ const READERS = [
   "listUnmatchedCommunications",
   "getCommunicationDetail",
   "listLpCommunications",
+  "listSuggestionsForCommunication",
+  "listAnalyzableDeals",
 ] as const;
 
 function expectNoReaders(): void {
@@ -148,6 +161,12 @@ beforeEach(() => {
   });
   mocks.listUnmatchedCommunications.mockResolvedValue({ items: [], nextCursor: null, droppedRowCount: 0 });
   mocks.getCommunicationDetail.mockResolvedValue(detail);
+  mocks.listSuggestionsForCommunication.mockResolvedValue({
+    items: [],
+    droppedRowCount: 0,
+    truncated: false,
+  });
+  mocks.listAnalyzableDeals.mockResolvedValue({ deals: [], droppedRowCount: 0, truncated: false });
 });
 
 describe("external LP routing", () => {

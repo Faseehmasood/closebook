@@ -1,0 +1,10 @@
+{
+  "imports": {
+    "zod": "npm:zod@3.25.76",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.0",
+    "@google/genai": "npm:@google/genai@3.12.0"
+  },
+  "compilerOptions": {
+    "strict": true
+  }
+}

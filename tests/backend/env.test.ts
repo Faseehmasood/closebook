@@ -335,12 +335,13 @@ describe("Server environment contract (env.server.ts)", () => {
     Reflect.deleteProperty(globalThis, "window");
   });
 
-  it("allows an optional or empty GEMINI_API_KEY", () => {
+  it("applies server defaults and drops the Edge-only Gemini settings", () => {
     const parsed = parseServerEnv({
       NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
       NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
       NODE_ENV: undefined,
-      GEMINI_API_KEY: "   ",
+      GEMINI_API_KEY: "synthetic_gemini_key_12345",
+      GEMINI_MODEL: "gemini-helium",
     });
 
     expect(parsed).toEqual({
@@ -348,30 +349,14 @@ describe("Server environment contract (env.server.ts)", () => {
       NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
       NEXT_PUBLIC_APP_URL: "http://localhost:3000",
       NODE_ENV: "development",
-      GEMINI_API_KEY: undefined,
       AUTH_REQUIRE_EMAIL_CONFIRMATION: true,
     });
+    expect(JSON.stringify(parsed)).not.toContain("synthetic_gemini_key_12345");
   });
 
-  it("validates non-empty server secrets and NODE_ENV", () => {
-    const valid = serverEnvSchema.parse({
-      NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
-      NODE_ENV: "production",
-      GEMINI_API_KEY: "synthetic_gemini_key_12345",
-    });
-
-    expect(valid.NODE_ENV).toBe("production");
-    expect(valid.GEMINI_API_KEY).toBe("synthetic_gemini_key_12345");
-
-    expect(() =>
-      parseServerEnv({
-        NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
-        NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT,
-        GEMINI_API_KEY: "short",
-      }),
-    ).toThrow(/GEMINI_API_KEY/);
-
+  it("validates NODE_ENV", () => {
+    const base = { NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY: VALID_ANON_JWT };
+    expect(serverEnvSchema.parse({ ...base, NODE_ENV: "production" }).NODE_ENV).toBe("production");
     expect(() =>
       parseServerEnv({
         NEXT_PUBLIC_SUPABASE_URL: VALID_SUPABASE_URL,
@@ -379,6 +364,19 @@ describe("Server environment contract (env.server.ts)", () => {
         NODE_ENV: "staging",
       }),
     ).toThrow(/NODE_ENV/);
+  });
+
+  it("no file under src/ references the Gemini key / model or imports the Gemini SDK", () => {
+    const srcDir = path.join(process.cwd(), "src");
+    const files = fs
+      .readdirSync(srcDir, { recursive: true, encoding: "utf8" })
+      .map((name) => path.join(srcDir, name))
+      .filter((file) => fs.statSync(file).isFile());
+    expect(files.length).toBeGreaterThan(20);
+    const offenders = files.filter((file) =>
+      /GEMINI_API_KEY|GEMINI_MODEL|@google\/genai/.test(fs.readFileSync(file, "utf8")),
+    );
+    expect(offenders).toEqual([]);
   });
 
   it("drops a service-role key from the parsed server env (the Next app does not take one)", () => {

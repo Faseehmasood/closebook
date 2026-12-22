@@ -49,6 +49,6 @@ jobs:
 
       - name: Gate 5 — Deno type check of Edge Functions
         run: |
-          for fn in vdr-access sync-ingest sync-connections; do
+          for fn in vdr-access sync-ingest sync-connections ai-extract; do
             deno check --no-lock --config "supabase/functions/$fn/deno.json" "supabase/functions/$fn/index.ts"
           done

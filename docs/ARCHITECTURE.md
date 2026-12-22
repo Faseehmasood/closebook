@@ -1,7 +1,7 @@
 # Closebook — System Architecture (`docs/ARCHITECTURE.md`)
 
 > **Living Document Rule:** Keep this file **under 120 lines**. Every agent MUST read this file before scanning directories.
-> **Current State:** Cycle 5 (VDR) is merged to `main` (`5f90f2b`). Cycle 6 (signed email/meeting sync) is built on `cycle-6-communications-sync` (Phase 1 `06299d7`, then Phase 2 UI): **not pushed, not merged, not deployed**. Hosted `closebook-dev` has the Cycle 2-5 migrations and `vdr-access` only. `870` Vitest tests in `53` files. NOT YET RUN: all Cycle 6 hosted, Deno-runtime and two-session checks (`docs/BACKEND.md` §12.7) and the Cycle 4 F1 concurrency check (§10.6).
+> **Current State:** Cycles 1-6 are merged to `main` (`13bd36f`, CI green). Cycle 7 (AI suggestions with human review) is built on `cycle-7-hitl-ai`: **not merged, not deployed, no live Gemini call yet**. Per these docs hosted `closebook-dev` has the Cycle 2-5 migrations and `vdr-access` only. `1262` Vitest tests in `58` files. NOT YET RUN: Cycle 6 hosted checks (`docs/BACKEND.md` §12.7), Cycle 7 live checks (§13.7), Cycle 4 F1 concurrency check (§10.6).
 
 ## 1. System Overview
 
@@ -14,7 +14,8 @@ flowchart LR
   UI -->|Typed Server Actions + Zod| SA["Server Actions & API\n(@supabase/ssr + server-only)"]
   SA -->|JWT + RLS (initPlan)| DB[("Supabase Postgres\n+ Private VDR Storage")]
   EXT["External Providers"] -->|HMAC + Idempotent| WH["Webhooks & Sync\n(Scoped service_role)"]
-  WH --> AI["Gemini Structured Output\n(Zod Validated)"]
+  WH -->|Atomic RPC| DB
+  SA -->|User JWT, on demand| AI["ai-extract Edge Function\n(Gemini + Zod)"]
   AI -->|status = 'pending' ONLY| DB
 ```
 
@@ -28,7 +29,7 @@ flowchart LR
 2. **Zero Secret Leakage:** `src/lib/supabase/server.ts` and `src/lib/schemas/env.server.ts` enforce `import "server-only"`, `publicEnvSchema` blocks `sb_secret_*` and `service_role` JWTs from `NEXT_PUBLIC_*`, and `src/**` never references `SUPABASE_SERVICE_ROLE_KEY` (static test). service_role exists only inside Edge Functions.
    - **Sync (Cycle 6):** `sync-ingest` (the only `verify_jwt = false` function) authenticates by HMAC-SHA256, then writes through one atomic, idempotent RPC. Per-connection keys are AES-256-GCM ciphertext; the master key is an Edge secret. Deletes are final tombstones. A Deal Lead sees a communication only when it matched an LP and has zero unknown participants.
 3. **Strict Validation & Idempotency:** Zod validates every boundary (`http:`/`https:` URLs, non-`-0` integer cents, explicit-TZ timestamps, forms, actions, webhooks, and Gemini JSON). Syncs deduplicate on unique provider IDs.
-4. **Human-in-the-Loop AI:** AI extractions are stored as `pending` suggestions and NEVER mutate live deal stages or commitment totals without an explicit user click.
+4. **Human-in-the-Loop AI (Cycle 7):** `ai-extract` (JWT + `getClaims()`) runs a user-scoped authorization RPC, calls Gemini, checks the output with Zod, then records a `pending` row through a `service_role`-only RPC. The only effect of an approval is `move_deal_stage(..., 'soft_circle', amount)` in the same transaction as the audit row; hard circles and closes are never proposed or downgraded. Suggestion visibility inherits the live `communications` RLS. A changed or deleted source clears its quotes. The Gemini key is an Edge secret, never in `src/`.
 
 ## 2. Repository & Subagent Ownership Map
 
@@ -36,13 +37,13 @@ flowchart LR
 | :--- | :--- | :--- |
 | `AGENTS.md`, `docs/*.md`, root toolchain & `src/middleware.ts` | `Orchestrator` | Constitution, living docs, build/lint/test/CI configs (`playwright` deferred to Cycle 8) & middleware entry |
 | `.agents/agents/*.md` | `Orchestrator` | 5 specialized read-only & write-scoped subagent definitions |
-| `supabase/config.toml` | `Orchestrator` | Auth email-confirmation settings; `verify_jwt = true` for `vdr-access` and `sync-connections`, `false` only for `sync-ingest` (ownership not yet assigned in AGENTS.md) |
+| `supabase/config.toml` | `Orchestrator` | Auth email-confirmation settings; `verify_jwt = true` for `vdr-access`, `sync-connections` and `ai-extract`, `false` only for `sync-ingest` (ownership not yet assigned in AGENTS.md) |
 | `supabase/migrations/**`, `supabase/seed.sql` | `db-backend-builder` | Versioned SQL schemas, indexes, RLS policies, triggers, synthetic seeds (starts Cycle 2) |
 | `src/lib/supabase/**`, `src/lib/schemas/**` | `db-backend-builder` | `@supabase/ssr` client/server/middleware helpers & shared Zod/env/currency/UTC contracts |
 | `src/lib/services/**`, `src/actions/**` | `db-backend-builder` | Domain read/write services & authenticated, Zod-validated Server Actions |
 | `src/app/api/**` *(excl. `webhooks/**`)* | `db-backend-builder` | User-scoped Route Handlers (VDR signing is NOT here: it lives in the `vdr-access` Edge Function) |
-| `supabase/functions/**`, `src/lib/sync/**` | `integrations-ai-builder` | Edge Functions `vdr-access`, `sync-ingest`, `sync-connections` + `_shared/` (Deno; `deno check` in CI on `v2.9.0`; excluded from `tsc` except modules imported by tests) |
-| `src/lib/ai/**`, `src/app/api/webhooks/**` | `integrations-ai-builder` | Gemini structured extraction pipelines & HMAC-verified webhook receivers |
+| `supabase/functions/**`, `src/lib/sync/**` | `integrations-ai-builder` | Edge Functions `vdr-access`, `sync-ingest`, `sync-connections`, `ai-extract` + `_shared/` (Deno; `deno check` in CI on `v2.9.0`; excluded from `tsc` except modules imported by tests) |
+| `src/app/api/webhooks/**` | `integrations-ai-builder` | Reserved for HMAC-verified receivers (none today). `src/lib/ai/**` is unused by decision: Gemini runs only in `supabase/functions/ai-extract/` |
 | `src/components/**` (incl. `ui/utils.ts`), `src/hooks/**` | `ui-builder` | Institutional light-mode `shadcn/ui` primitives, layouts, forms & HITL review cards |
 | `src/app/**/{page,layout,loading,error,not-found}.tsx`, `globals.css` | `ui-builder` | Next.js App Router RSC views, design tokens (`tabular-nums`), skeletons & error boundaries |
 | `tests/{backend,rls}/**` | `db-backend-builder` | Vitest unit tests & PGlite cross-tenant RLS suites (harness in `tests/rls/helpers/` auto-loads all migrations) |
@@ -60,6 +61,6 @@ flowchart LR
 | **Cycle 3** | **Funds & Institutional LP Directory** | `funds`, `lp_institutions`, `lp_contacts` schemas & RLS; mandate filtering, search & pagination; purely fictitious institutional seed data. | **Done** (audit PASS; migration on `closebook-dev`; some live checks pending) |
 | **Cycle 4** | **Capital Formation Pipeline & Commitments** | `deals`, `deal_commitments`, `deal_stage_events`; Kanban + tabular pipeline; soft-circle, hard-circle & closed ledger; fund close analytics. Built: deal RPCs, whole-fund hard cap, idempotent closes, pipeline board/table/detail screens, audit-log UI follow-up. | **Done, merged** (`24a5222`; Owner QA reported; other roles pending; F1 NOT RUN) |
 | **Cycle 5** | **Virtual Data Room (VDR) & Audit Trail** | Private bucket `vdr-documents`; six VDR tables; `vdr-access` Edge Function (60 s signed URLs, discard); watermark metadata (not stamped into PDFs); LP portal. | **Done, merged** (`5f90f2b`; deployed to `closebook-dev`; two-user QA reported) |
-| **Cycle 6** | **Idempotent Email & Meeting Sync** | `sync_connections`, `communications`, `communication_participants`, `webhook_events`; `sync-ingest` + `sync-connections` functions; settings, unmatched, detail and LP timeline screens. Synthetic provider only (no Gmail/Outlook OAuth). | **Built, not merged or deployed** |
-| **Cycle 7** | **Human-in-the-Loop AI Intelligence** | Gemini structured Zod extraction (`ai_suggestions` with `status = 'pending'`), verbatim quotes, Approve / Edit & Approve / Dismiss UI + audit log. | Pending |
+| **Cycle 6** | **Idempotent Email & Meeting Sync** | `sync_connections`, `communications`, `communication_participants`, `webhook_events`; `sync-ingest` + `sync-connections` functions; settings, unmatched, detail and LP timeline screens. Synthetic provider only (no Gmail/Outlook OAuth). | **Done, merged** (`13bd36f`; not deployed) |
+| **Cycle 7** | **Human-in-the-Loop AI Intelligence** | `ai_suggestions`, four RPCs, `ai-extract`, Review queue, five audit actions. Narrowed by approval to one workflow: soft-circle amount + verbatim quote. Sentiment, objections and next steps deferred. | **Built, not merged or deployed** |
 | **Cycle 8** | **Roadshows, Executive Analytics & E2E** | `roadshows`, `roadshow_meetings`, AI pre-meeting LP briefs, GP executive fundraising dashboard, Playwright E2E suite & final security hardening. | Pending |

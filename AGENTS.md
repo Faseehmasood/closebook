@@ -34,7 +34,7 @@ This constitution governs all architecture, code generation, security reviews, a
 | **Schema & Validation** | Zod — mandatory runtime validation for forms, Server Actions, Route Handlers, webhooks, env vars, and LLM outputs |
 | **Database & Auth** | Supabase PostgreSQL, Supabase Auth (`@supabase/ssr`), Row-Level Security (RLS) on every public table |
 | **Storage & Compute** | Supabase Private Storage Buckets (VDR documents via signed URLs only), Supabase Edge Functions |
-| **AI Intelligence** | Google Gemini API (`@google/genai`) using strict structured output schemas validated by Zod |
+| **AI Intelligence** | Google Gemini API (`@google/genai`) using strict structured output schemas validated by Zod. Runs **only** inside Supabase Edge Functions (`supabase/functions/ai-extract/`); never in `src/` |
 | **Testing & CI** | Vitest (unit tests + multi-tenant RLS isolation tests), Playwright (critical E2E flows), GitHub Actions CI |
 
 ---
@@ -50,8 +50,9 @@ This constitution governs all architecture, code generation, security reviews, a
 
 ### 3.2 Zero Key Leakage
 - `SUPABASE_SERVICE_ROLE_KEY` and `GEMINI_API_KEY` MUST NEVER be prefixed with `NEXT_PUBLIC_` and MUST NEVER be imported into Client Components, shared client utilities, user-facing Server Actions (`src/actions/**`), or user-facing API routes.
+- `GEMINI_API_KEY` and `GEMINI_MODEL` are Edge Function secrets (`supabase secrets set`). No file under `src/` may reference them or import `@google/genai` (static test).
 - All user-initiated reads and mutations MUST use the cookie-bound user-scoped Supabase SSR client so PostgreSQL RLS remains the ultimate authority.
-- Admin (`service_role`) Supabase clients are permitted **exclusively** inside server-only webhook receivers (`src/app/api/webhooks/**`) and background/Edge workers (`supabase/functions/**`, `src/lib/sync/**`) **only after** cryptographic signature/HMAC verification and explicit `organization_id` scoping.
+- Admin (`service_role`) Supabase clients are permitted **exclusively** inside server-only webhook receivers (`src/app/api/webhooks/**`) and background/Edge workers (`supabase/functions/**`, `src/lib/sync/**`) **only after** cryptographic verification of the caller and explicit `organization_id` scoping. Verification is HMAC over the raw body for external senders (`sync-ingest`), or a verified user JWT (`getClaims()`) **plus** a user-scoped authorization RPC for user-called functions (`vdr-access`, `ai-extract`).
 
 ### 3.3 End-to-End Validation & Idempotency
 - Every form submission, Server Action input, Route Handler request, webhook body, environment variable module, and Gemini structured response MUST be parsed with Zod before execution or persistence.

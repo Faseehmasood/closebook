@@ -36,6 +36,11 @@ verify_jwt = true
 [functions.sync-connections]
 verify_jwt = true
 
+# Cycle 7 AI extraction: user-called, so the gateway requires a JWT. GEMINI_API_KEY (and the
+# optional GEMINI_MODEL) are Edge secrets: `supabase secrets set`, never an app env var.
+[functions.ai-extract]
+verify_jwt = true
+
 # Cycle 6 ingest: the ONLY function without gateway JWT verification. External
 # senders have no Supabase session; the function authenticates every request by
 # HMAC-SHA256 over the timestamp and the original body bytes.

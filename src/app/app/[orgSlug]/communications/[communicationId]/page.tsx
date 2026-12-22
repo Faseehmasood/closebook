@@ -11,10 +11,17 @@ import {
 import { ParticipantList } from "@/components/communications/participant-list";
 import { DataWarning } from "@/components/crm/notices";
 import { safeUtcDateTime } from "@/components/pipeline/format";
+import { CommunicationSuggestions } from "@/components/review/communication-suggestions";
+import { HighlightedBody } from "@/components/review/highlighted-body";
 import { canManageSync } from "@/components/sync/sync-view";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { externalLpRedirectTarget } from "@/components/vdr/lp-portal-redirect";
+import { deriveReviewCapabilities } from "@/lib/schemas/ai-suggestions";
+import {
+  listAnalyzableDeals,
+  listSuggestionsForCommunication,
+} from "@/lib/services/ai-suggestions";
 import { getCommunicationDetail } from "@/lib/services/communications";
 import { getWorkspaceContextBySlug } from "@/lib/services/organizations";
 
@@ -44,6 +51,17 @@ export default async function CommunicationDetailPage({
     notFound();
   }
   const isManager = canManageSync(currentMembership.role);
+  const capabilities = deriveReviewCapabilities({
+    role: currentMembership.role,
+    isSandbox: organization.isSandbox,
+  });
+  // A failed read is shown as a warning inside the section; the message itself stays usable.
+  const [suggestions, analyzable] = capabilities.canView
+    ? await Promise.all([
+        listSuggestionsForCommunication(organization.id, communication.id).catch(() => null),
+        listAnalyzableDeals(organization.id, communication.id).catch(() => null),
+      ])
+    : [null, null];
 
   return (
     <div className="space-y-6">
@@ -76,7 +94,10 @@ export default async function CommunicationDetailPage({
         {communication.bodyText ? (
           // Untrusted external content: rendered as text only, never as HTML.
           <pre className="whitespace-pre-wrap break-words rounded-lg border border-border bg-card p-4 font-sans text-sm shadow-sm">
-            {communication.bodyText}
+            <HighlightedBody
+              body={communication.bodyText}
+              quotes={(suggestions?.items ?? []).map((item) => item.evidenceQuote)}
+            />
           </pre>
         ) : (
           <p className="rounded-lg border border-dashed border-border bg-card p-4 text-sm text-muted-foreground">
@@ -84,6 +105,19 @@ export default async function CommunicationDetailPage({
           </p>
         )}
       </section>
+
+      {capabilities.canView ? (
+        <CommunicationSuggestions
+          organizationId={organization.id}
+          orgSlug={organization.slug}
+          communicationId={communication.id}
+          capabilities={capabilities}
+          hasText={Boolean(communication.bodyText)}
+          matchedInstitutionCount={communication.matchedInstitutionCount}
+          suggestions={suggestions}
+          analyzable={analyzable}
+        />
+      ) : null}
 
       <section aria-labelledby="communication-participants-heading" className="space-y-3">
         <h2
