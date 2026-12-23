@@ -102,6 +102,7 @@ describe("Cycle 2 Retry 1: privileges hold under Supabase-style DEFAULT PRIVILEG
     );
     const byName = Object.fromEntries(tables.rows.map((r) => [r.relname, r]));
     expect(Object.keys(byName).sort()).toEqual([
+      "ai_suggestions",
       "audit_logs",
       "communication_participants",
       "communications",
@@ -211,6 +212,23 @@ describe("Cycle 2 Retry 1: privileges hold under Supabase-style DEFAULT PRIVILEG
         }),
         "42501",
       );
+    }
+  });
+
+  it("Cycle 7 (F2): service_role holds no privilege on the four Cycle 2 tables or ai_suggestions", async () => {
+    const tables = ["ai_suggestions", "audit_logs", "organization_invitations", "organization_members", "organizations"];
+    const rows = await harness.queryAsAdmin<{ relname: string; service_any: boolean }>(
+      `SELECT c.relname,
+         (has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+          OR has_any_column_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')) AS service_any
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relname = ANY($1::text[]) ORDER BY c.relname`,
+      [tables],
+    );
+    expect(rows.rows).toEqual(tables.map((relname) => ({ relname, service_any: false })));
+    for (const table of tables) {
+      await expectPostgresErrorCode(harness.queryAsServiceRole(`SELECT 1 FROM public.${table}`), "42501");
+      await expectPostgresErrorCode(harness.queryAsServiceRole(`DELETE FROM public.${table}`), "42501");
     }
   });
 

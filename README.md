@@ -30,7 +30,7 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 
 ## Project Status & Roadmap
 
-### Shipped on `main` (Cycles 1–5)
+### Shipped on `main` (Cycles 1–6)
 
 | Cycle | Scope | Status |
 | :--- | :--- | :--- |
@@ -39,13 +39,13 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 | **Cycle 3** | Funds & LP CRM (`lp_institutions`, `lp_contacts`), escaped search (`%`, `_`), currency-aware filters, safe pagination, append-only audit logs | Shipped |
 | **Cycle 4** | Capital Pipeline (deals, commitments, stage workflow), optimistic concurrency (`row_version`), field-level non-PII audit history | Shipped |
 | **Cycle 5** | Virtual Data Room (VDR) and isolated External LP Portal (`vdr-access` Edge Function, versioned PDFs, selective LP sharing, permanent revocation) | Shipped |
+| **Cycle 6** | **Idempotent Email & Meeting Sync:** synthetic signed webhook receiver (HMAC-SHA256 over timestamp + connection + raw bytes, streamed 128 KiB cap), per-connection keys encrypted with AES-256-GCM, exact email matching to active LP contacts, strict Deal Lead visibility, atomic deduplication, tombstones on delete | Merged; not deployed to hosted |
 
-### Planned (Cycles 6–8)
+### In progress and planned (Cycles 7–8)
 
 | Cycle | Scope | Status |
 | :--- | :--- | :--- |
-| **Cycle 6** | **Idempotent Email & Meeting Sync:** Synthetic signed webhook receiver (Edge Function, HMAC-SHA256 over timestamp + connection + raw bytes, streamed 128 KiB cap), per-connection keys encrypted via Edge-managed AES-256-GCM + AAD, exact email matching to active LP contacts, strict Deal Lead visibility rules, atomic deduplication, and privacy-preserving tombstones on delete | Blueprint Approved / Next |
-| **Cycle 7** | **AI Extraction & Human-in-the-Loop (HITL) Review:** Reading synced communications to generate reviewable suggestions with verbatim quotes without auto-mutating canonical CRM or commitment records | Planned |
+| **Cycle 7** | **AI Extraction & Human Review:** Gemini reads one synced communication and proposes a soft-circle amount with the verbatim sentence behind it. A person approves, edits or dismisses it; only then does the deal change | Built on `cycle-7-hitl-ai`; not merged or deployed; no live Gemini run yet |
 | **Cycle 8** | **Roadshows & End-to-End Verification:** Roadshow scheduling/tracking and Playwright browser E2E test coverage | Planned |
 
 ---
@@ -64,6 +64,12 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 - **Controlled Access (`vdr-access` Edge Function):** Authenticated via `verify_jwt = true` + `getClaims()`. Every read request re-verifies tenant and grant authorization live via a user-scoped RPC before minting a 60-second signed URL strictly on an explicit `POST` action (never prefetched on page load). No URL is returned unless the access-link log entry is recorded.
 - **External LP Isolation:** External LPs are redirected to `/vdr` across all 8 internal routes before any internal data reader runs. Portal access is bound explicitly by an admin (never inferred from a matching email). Flipping a document to `internal_only` permanently revokes active LP grants; turning it off later does not restore previous shares.
 
+### AI Suggestions & Human Review (Cycle 7)
+- **One effect only:** an approval can set a deal's soft circle, through the same `move_deal_stage` RPC the pipeline uses. AI never proposes a hard circle or a close, and cannot downgrade one.
+- **Nothing from the model is trusted:** strict Zod output, exact-substring quote check in the function and again in SQL, deterministic money parsing (ranges and unclear currencies produce no suggestion).
+- **Key isolation:** `GEMINI_API_KEY` exists only as an Edge secret. Only a `service_role` RPC can record a suggestion, so users cannot forge one.
+- **Deletes win:** when the source changes or is deleted, its quotes are cleared and pending suggestions are withdrawn in the same transaction.
+
 ---
 
 ## Explicit v1 Boundaries & Known Limitations
@@ -73,7 +79,7 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 - **Audit semantics:** `vdr_access_logs` records `"Access link issued"` (with link expiry timestamp), not `"Viewed"` or `"Downloaded"`, because the server cannot verify client-side behavior after a signed URL is issued.
 - **Watermarking:** Watermark settings are tracked as metadata in v1 and are not yet stamped onto PDF bytes.
 - **Local PGlite concurrency limits:** PGlite runs on a single connection, so true multi-connection race conditions (e.g., concurrent write lock contention and parallel duplicate webhook deliveries) cannot be proven locally and require live multi-session verification on hosted Postgres.
-- **Pending follow-ups:** Adding `deno check` to GitHub Actions CI (slated for Cycle 6), running the Cycle 4 two-connection concurrency test (`F1`), and completing Deal Lead and sandbox VDR browser QA.
+- **Pending follow-ups:** Running the Cycle 4 two-connection concurrency test (`F1`), and completing Deal Lead and sandbox VDR browser QA.
 
 ---
 
@@ -94,9 +100,13 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 ├── supabase/
 │   ├── config.toml           # Local & Edge Function JWT configuration
 │   ├── functions/
-│   │   └── vdr-access/       # Deno Edge Function for signed PDF access & discard
+│   │   ├── vdr-access/       # Signed PDF access & discard
+│   │   ├── sync-ingest/      # HMAC-verified email/meeting ingest
+│   │   ├── sync-connections/ # Create & rotate sync signing keys
+│   │   └── ai-extract/       # Gemini extraction (the only code that holds the AI key)
 │   └── migrations/           # Forward-only SQL migrations (RLS, triggers, RPCs)
 └── tests/
+    ├── ai/                   # Prompt, model-output schema and money parsing tests
     ├── backend/              # Schema, mapper, and Server Action unit tests
     ├── integrations/         # Edge Function handler and security boundary tests
     ├── rls/                  # PGlite PostgreSQL RLS, privilege, and lifecycle tests
@@ -111,9 +121,9 @@ All pull requests targeting `main` run through GitHub Actions CI (`Typecheck, Li
 
 - **Typecheck:** `npx tsc --noEmit`
 - **Lint:** `npm run lint`
-- **Automated Tests:** `npx vitest run` — **604 tests passing across 43 test files** (including PGlite RLS & privilege tests, backend/action suites, `vdr-access` integration tests, and UI route-guard tests)
+- **Automated Tests:** `npm test` — **1,262 tests across 58 files** (PGlite RLS & privilege tests, backend/action suites, Edge Function handler tests, UI render and route-guard tests)
 - **Production Build:** `npm run build`
-- **Deno Verification (local):** `deno check supabase/functions/vdr-access/index.ts` *(being added to CI in Cycle 6)*
+- **Deno Verification:** `deno check` on all four Edge Functions (Gate 5 in CI)
 
 Cycle 5 was additionally verified on a hosted Supabase dev environment with a 9/9 backend storage/signing smoke suite, two-session Owner + External LP browser QA, and a live `vdr-access` function log audit confirming zero leaked URLs, paths, or tokens.
 

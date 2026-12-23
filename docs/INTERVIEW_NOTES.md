@@ -188,3 +188,27 @@ Sender signs the bytes -> `sync-ingest` checks headers and time window, reads at
 2. **Why is the signature computed over raw bytes, not parsed JSON?** Re-serialising changes bytes; verifying first also avoids parsing untrusted input.
 3. **Provider sends "delete" before "create". What happens?** A content-free tombstone is written; the late create is ignored, so deleted data cannot come back.
 
+---
+
+## Cycle 7 — AI Suggestions with Human Review
+
+### 1. Key Trade-Offs (Option A vs Option B)
+- **One narrow workflow (A) vs sentiment, objections and next steps too (B).** Chose A: one suggestion type with one visible effect, and everything shown is copied from the source.
+- **Gemini in an Edge Function (A) vs a Next.js server module (B).** Chose A: the key never enters `src/`, and only a `service_role` RPC can record a suggestion, so users cannot forge "AI" rows.
+- **Reuse `move_deal_stage` for approval (A) vs a separate write (B).** Chose A: the pipeline's version, archive and sandbox rules apply unchanged. Cost: approval must block the one transition that RPC allows and we do not want.
+- **Inherit visibility through RLS on `communications` (A) vs copy a flag (B).** Chose A: a flag goes stale when a message changes.
+
+### 2. Reviewer Lessons — Mistakes Caught & Why They Matter
+1. **Verbatim is not the same as faithful:** "commit $25 million" is an exact quote from "we can no longer commit $25 million". The code now stores the whole sentence, because the human can only judge what they are shown.
+2. **Blocklists leak:** the money parser rejected "CAD" but read "Cdn $25 million" as US dollars. The rule is now one figure and one currency per sentence.
+3. **Two guards with the same error hide each other:** deleting approval's own version check left every test green, because the inner RPC raised the same `STALE_WRITE`. The test now checks which function raised it.
+4. **Per-tenant limits do not cap total spend:** tenants are free to create, so the provider account needs its own cap.
+5. **Line endings are part of the input:** a Windows checkout turned SQL into CRLF and broke a test that reads function source. `.gitattributes` pins `*.sql` to LF.
+
+### 3. End-to-End Flow Trace (Edit & approve)
+Click **Edit & approve** -> confirm the amount -> `approveAiSuggestionAction` -> Zod -> cookie-bound client `rpc('approve_ai_suggestion')` -> checks role, sandbox and visibility, locks the message then the suggestion, checks stage and version -> `move_deal_stage` writes the deal and its event -> suggestion marked approved and audited in the same transaction -> paths revalidated -> the card leaves the queue and the pipeline shows the new amount.
+
+### 4. Interview Questions & Model Answers
+1. **How do you stop prompt injection from moving money?** The model has no tools and its output can only become one `pending` row. Quotes and amounts are checked in code, and a person approves. Injection can waste a reviewer's time, not change a deal.
+2. **A colleague moves the deal to hard circle while you approve. What happens?** Approval accepts the stage only at the exact `row_version` it passes on, and `move_deal_stage` compares that version on the locked row. The approval fails with `STALE_WRITE` and everything rolls back. The two-connection proof is still NOT RUN.
+3. **The LP's email is deleted after extraction. Where can the quote survive?** Not in the database: a trigger clears it in the ingest transaction, and audit rows and logs never held it. A browser tab that is already open keeps it until refresh. An approved amount stays, because it is the user's decision.

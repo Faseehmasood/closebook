@@ -6,6 +6,8 @@ import {
   WorkspaceSidebar,
 } from "@/components/workspace/workspace-sidebar";
 import { WorkspaceTopbar } from "@/components/workspace/workspace-topbar";
+import { deriveReviewCapabilities } from "@/lib/schemas/ai-suggestions";
+import { countPendingSuggestions } from "@/lib/services/ai-suggestions";
 import { getCurrentAuthUser } from "@/lib/services/auth";
 import { getCrmCapabilities } from "@/lib/services/funds";
 import { getWorkspaceContextBySlug } from "@/lib/services/organizations";
@@ -52,6 +54,14 @@ export default async function WorkspaceOrgLayout({
     isSandbox: context.organization.isSandbox,
   });
 
+  // The count is decoration: a failure must never break the workspace layout.
+  const pendingReviewCount = deriveReviewCapabilities({
+    role: context.currentMembership.role,
+    isSandbox: context.organization.isSandbox,
+  }).canView
+    ? await countPendingSuggestions(context.organization.id).catch(() => null)
+    : null;
+
   return (
     <div className="flex min-h-screen flex-1 bg-background">
       <WorkspaceSidebar
@@ -62,6 +72,7 @@ export default async function WorkspaceOrgLayout({
         role={context.currentMembership.role}
         pendingInvitationsCount={context.pendingInvitations.length}
         canViewCrm={canViewCrm}
+        pendingReviewCount={pendingReviewCount}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -77,6 +88,7 @@ export default async function WorkspaceOrgLayout({
           pendingInvitationsCount={context.pendingInvitations.length}
           canViewCrm={canViewCrm}
           role={context.currentMembership.role}
+          pendingReviewCount={pendingReviewCount}
         />
 
         <main

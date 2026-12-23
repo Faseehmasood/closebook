@@ -1,7 +1,8 @@
 # Closebook — Frontend & App Router Guide (`docs/FRONTEND.md`)
 
 > **Primary Owner:** `ui-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Cycle 6 status:** sync screens are built on `cycle-6-communications-sync`; **not merged, not deployed, not browser-checked**: see §1.5.
+> **Cycle 7 status:** the Review queue and Analyze control are built on `cycle-7-hitl-ai`; **not merged, not deployed, not browser-checked**: see §1.6.
+> **Cycle 6 status:** sync screens are merged to `main` (`13bd36f`); **not deployed, not browser-checked**: see §1.5.
 > **Cycle 5 status:** VDR screens, LP portal and external-LP route isolation are merged to `main` (`5f90f2b`); two-user browser QA (Owner + External LP) on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §11.6): see §1.4.
 > **Cycle 4 status:** pipeline screens and the audit-log UI follow-up are merged to `main` (`24a5222`); Owner browser QA on hosted `closebook-dev` was reported by the user (`docs/BACKEND.md` §10.8); other roles pending: see §1.3.
 > **Routing note:** workspace routes live under `src/app/app/[orgSlug]/**`; the `(workspace)` group in §2 was an early plan only.
@@ -105,6 +106,20 @@ Routes live under `src/app/app/[orgSlug]/`:
 - **Secret reveal:** dialog state only (`src/hooks/sync-secret-state.ts`), shown once, cleared on close/unmount, never stored, logged or put in a URL. The dialog host sits above page content so revalidation does not unmount it; Escape is blocked and reload asks for confirmation. Known limit (L1): in-app Back is not guarded and discards the secret; rotate to recover.
 - **Honest states:** "Matched when received"; new items appear on reload; failed or partial reads show a warning, never an empty state; no hidden-participant counts (a Deal Lead sees a whole item or nothing).
 - Needs a real browser: secret survives revalidation, clipboard, focus and screen reader, Back/reload behaviour, mobile layout.
+
+### 1.6 Cycle 7 Additions (AI suggestions; no browser check yet)
+
+| Route | Access | Notes |
+| :--- | :--- | :--- |
+| `review` | `owner`, `admin`, `deal_lead`; external LP redirected before any reader | `?status=pending\|resolved`, keyset `?cursor=` |
+| `communications/[communicationId]` | As in §1.5 | Analyze control, this message's suggestions, quote highlighted in the body |
+
+- **Components:** `src/components/review/`. Cards are Server Components; `review-actions-host.tsx` (client) owns the dialogs and result messages above the cards, because a decided card leaves the list on refresh.
+- **Decisions:** Approve, Edit & approve and Dismiss each need a confirmation. They use the deal version the card was rendered with. After `STALE_WRITE`, `ALREADY_DECIDED` or `SOURCE_CHANGED` the page reloads and the user must confirm again; nothing retries by itself.
+- **Quotes:** plain text nodes and `<mark>`, never HTML. A quote is the whole enclosing sentence and can span lines. The card tells the reviewer to check the full message, because a neighbouring sentence can change the meaning.
+- **Navigation:** the "Cycle 7/8" roadmap group is gone. "Review queue" shows a pending count for internal roles; an unknown count shows no number.
+- **Sandbox:** everything is visible, decisions and Analyze are disabled with a reason.
+- Needs a real browser: focus after a decision, two-tab stale flow, a 40 s analysis, CRLF highlighting, mobile layout, screen reader.
 
 ---
 

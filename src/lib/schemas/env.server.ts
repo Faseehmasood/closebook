@@ -52,14 +52,6 @@ export const serverEnvSchema = publicEnvSchema
       emptyStringToUndefined,
       z.enum(["development", "test", "production"]).default("development"),
     ),
-    GEMINI_API_KEY: z.preprocess(
-      emptyStringToUndefined,
-      z
-        .string()
-        .trim()
-        .min(10, "GEMINI_API_KEY must be at least 10 characters when provided")
-        .optional(),
-    ),
     SANDBOX_DEMO_EMAIL: z.preprocess(
       emptyStringToUndefined,
       sandboxDemoEmailSchema.optional(),
@@ -110,7 +102,6 @@ function readRawServerEnv(): Record<string, string | undefined> {
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
     NODE_ENV: process.env.NODE_ENV,
-    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     SANDBOX_DEMO_EMAIL: process.env.SANDBOX_DEMO_EMAIL,
     SANDBOX_DEMO_PASSWORD: process.env.SANDBOX_DEMO_PASSWORD,
     AUTH_REQUIRE_EMAIL_CONFIRMATION: process.env.AUTH_REQUIRE_EMAIL_CONFIRMATION,

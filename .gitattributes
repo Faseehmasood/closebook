@@ -1,0 +1,2 @@
+# SQL is matched byte-for-byte by tests and stored in pg_proc.prosrc: keep LF on every OS.
+*.sql text eol=lf

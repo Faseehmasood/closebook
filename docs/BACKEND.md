@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycle 5 (VDR) is merged to `main` (`5f90f2b`) and deployed to `closebook-dev` (§11). Cycle 6 (communications sync, §12) is built on `cycle-6-communications-sync` and is **not pushed, merged or deployed**. Hosted `closebook-dev` holds the four Cycle 2-5 migrations and `vdr-access`, without seed data. `870` Vitest tests in `53` files. Cycle 4 F1 two-connection check: still NOT RUN. Cycle 2 follow-ups are in §7.
+> **Current State:** Cycles 1-6 are merged to `main` (`13bd36f`). Cycle 7 (AI suggestions, §13) is built on `cycle-7-hitl-ai` and is **not merged or deployed**. Hosted `closebook-dev` holds the four Cycle 2-5 migrations and `vdr-access`, without seed data; Cycles 6 and 7 are not deployed. `1262` Vitest tests in `58` files. Cycle 4 F1 two-connection check: still NOT RUN. Cycle 2 follow-ups are in §7.
 
 ---
 
@@ -13,7 +13,7 @@
   - `isServiceRoleOrSecretKey(key)`: Rejects `sb_secret_*` (case-insensitive) and 3-segment Base64 / Base64URL JWTs carrying `"role": "service_role"`.
   - `publicEnvSchema`, `parsePublicEnv`, `getPublicEnv`, `getPublicEnvStatus`: Static `process.env.NEXT_PUBLIC_*` reads for Next.js client bundling plus non-throwing readiness checks.
 - `src/lib/schemas/env.server.ts` *(Guarded by `import "server-only"` on line 1)*:
-  - `serverEnvSchema`, `parseServerEnv`, `getServerEnv`: Extends `publicEnvSchema` with `NODE_ENV`, optional Cycle 6/7 `SUPABASE_SERVICE_ROLE_KEY` & `GEMINI_API_KEY`, `.superRefine` preventing `SUPABASE_SERVICE_ROLE_KEY === NEXT_PUBLIC_SUPABASE_ANON_KEY`, and defense-in-depth `typeof window !== "undefined"` runtime throw.
+  - `serverEnvSchema`, `parseServerEnv`, `getServerEnv`: Extends `publicEnvSchema` with `NODE_ENV` and the optional sandbox demo credentials, plus a `typeof window !== "undefined"` runtime throw. It holds neither `SUPABASE_SERVICE_ROLE_KEY` nor `GEMINI_API_KEY`: both exist only in Edge Functions (static tests in `tests/backend/env.test.ts`).
 - `src/lib/schemas/common.ts` *(Pure Shared Contracts & Deterministic Formatters)*:
   - `ActionResult<T>` discriminated union, `uuidSchema`, `orgSlugSchema` (`3..48` lowercase kebab-case), `centsSchema` (safe non-negative integers explicitly rejecting IEEE-754 `-0` via `!Object.is(val, -0)`), `supportedCurrencySchema` (`"USD" | "EUR" | "GBP"`).
   - `formatCompactCurrencyFromCents` & `formatExactCurrencyFromCents`: Integer-cents formatters rejecting `-0`, floats, negatives, and unsafe integers.
@@ -41,8 +41,8 @@
 2. **Funds & LP CRM (Cycle 3, done):** `funds`, `lp_institutions`, `lp_contacts` (§9)
 3. **Pipeline & Commitments (Cycle 4, done, merged):** `deals`, `deal_commitments`, `deal_stage_events` (§10)
 4. **Virtual Data Room (Cycle 5, built, deployed to `closebook-dev`):** `lp_portal_access`, `vdr_folders`, `vdr_documents`, `vdr_document_versions`, `vdr_permissions`, `vdr_access_logs` + private Storage bucket `vdr-documents` (§11)
-5. **Communications & Sync (Cycle 6, built, not deployed):** `sync_connections`, `communications`, `communication_participants`, `webhook_events` (§12)
-6. **AI Deal Intelligence (Cycle 7):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed')`)
+5. **Communications & Sync (Cycle 6, merged, not deployed):** `sync_connections`, `communications`, `communication_participants`, `webhook_events` (§12)
+6. **AI Deal Intelligence (Cycle 7, built, not deployed):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed', 'superseded')`) (§13)
 7. **Investor Roadshows (Cycle 8):** `roadshows`, `roadshow_meetings`, `meeting_briefs`
 
 ---
@@ -94,6 +94,7 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 | `communications` | `organization_id` | `owner`, `admin` (live rows); `deal_lead` only if `matched` AND `unknown_participant_count = 0` | `ingest_sync_event` (service_role) only | Ingest only; tombstone frozen | Org cascade only | Ingest-core flag guard; 64 KiB text | 6 |
 | `communication_participants` | `organization_id` | `owner`, `admin`; `deal_lead` only if `deal_lead_visible` | Ingest only | Only `lp_contact_id` -> NULL on contact delete | Ingest rewrite / cascade | `deal_lead_visible` written atomically with the parent | 6 |
 | `webhook_events` | `organization_id` | `owner`, `admin` | Ingest only | Never | Org cascade only | Append-only ledger; no payload, text or addresses | 6 |
+| `ai_suggestions` | `organization_id` | `owner`, `admin`, `deal_lead`, and only while the source communication is visible to them (`EXISTS` under live `communications` RLS) | `record_ai_suggestion` (service_role) only | RPCs `approve_ai_suggestion`, `dismiss_ai_suggestion` (`owner`, `admin`, `deal_lead`); source change -> `superseded` | Org cascade only | Proposal frozen; quote can only be cleared; decisions are final; sandbox locked | 7 |
 | Bucket `vdr-documents` | path `org/{org}/doc/{doc}/v/{version}.pdf` | None for clients (signed URLs only) | `authenticated`: own pending upload path only (`private.vdr_can_insert_object`) | None | None for clients (discard runs in the Edge Function) | Private, 25 MB, `allowed_mime_types = application/pdf` (declared type) | 5 |
 
 ---
@@ -102,7 +103,7 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 
 1. **User-Facing Server Actions (`src/actions/**`):** Cookie-bound `createServerSupabaseClient()` ONLY (never `service_role`), Zod `safeParse` validation first, returning `ActionResult<T>` without leaking SQL/stack traces.
 2. **Webhooks & Sync (`supabase/functions/**`, `src/app/api/webhooks/**`, `src/lib/sync/**`):** constant-time raw-body HMAC verification before any write, provider-ID idempotency, organization derived from the verified connection (never the payload). Next.js receivers also need `import "server-only"` (not applicable to Deno). Cycle 6 reads ciphertext with service_role before verification (approved); all writes happen after it.
-3. **Gemini HITL Pipeline (`src/lib/ai/**`):** `@google/genai` structured JSON schema + Zod re-validation, writing strictly to `ai_suggestions` with `status = 'pending'` and verbatim source quotes. Live deal/commitment mutations require an explicit authenticated user approval action + `audit_logs` record.
+3. **Gemini HITL Pipeline (`supabase/functions/ai-extract/`, never `src/`):** `@google/genai` structured JSON schema + Zod re-validation, writing strictly to `ai_suggestions` with `status = 'pending'` and verbatim source quotes. Live deal/commitment mutations require an explicit authenticated user approval action + `audit_logs` record.
 
 ---
 
@@ -364,14 +365,14 @@ Workspace **Alderbrook Capital Partners**, fund **QA Test Fund I**, LP/investor 
 - **Non-blocking follow-ups:**
   - L2: Safari may block the pop-up opened after the async sign call; the pop-up hint behaviour is untested outside Chrome.
   - After a folder rename, the earlier "folder created" banner can stay visible (cosmetic).
-  - `deno check` is not in CI yet.
+  - `deno check` was added to CI in Cycle 6 (Gate 5).
   - LP institution name in the portal needs a migration (§11.5).
   - Not checked in a browser: Deal Lead VDR flows, sandbox VDR, Safari/Firefox.
   - Cycle 4 F1 two-connection concurrency check: still **NOT RUN** (§10.6).
 
 ---
 
-## 12. Cycle 6 — Signed Email & Meeting Sync (branch `cycle-6-communications-sync`; migration `20261211000001`; NOT deployed)
+## 12. Cycle 6 — Signed Email & Meeting Sync (merged in `13bd36f`; migration `20261211000001`; NOT deployed)
 
 Scope: a **synthetic** provider only. No Gmail/Outlook OAuth, sending, attachments, HTML, manual matching or AI.
 
@@ -403,7 +404,7 @@ Scope: a **synthetic** provider only. No Gmail/Outlook OAuth, sending, attachmen
 - `webhook_events` retention is **30 days by policy; the purge job is not built**.
 
 ### 12.6 Local evidence
-Gates on the final tree: `tsc` 0, `npm run lint` 0, `npm test` 0 (`870` tests, `53` files), `deno check` 0 for all three functions, `npm run build` 0 (copy without `.env.local`, placeholder env). Security review: Phase 1 PASS (M1, M2, then N1 fixed), Phase 2 PASS (M1 fixed). CI has not run (nothing pushed).
+Gates on the final tree: `tsc` 0, `npm run lint` 0, `npm test` 0 (`870` tests, `53` files), `deno check` 0 for all three functions, `npm run build` 0 (copy without `.env.local`, placeholder env). Security review: Phase 1 PASS (M1, M2, then N1 fixed), Phase 2 PASS (M1 fixed). CI passed on the merge commit `13bd36f`.
 
 ### 12.7 PENDING / NOT YET RUN
 - Hosted deploy, grants/catalog checks and the manual checks below.
@@ -423,3 +424,57 @@ Gates on the final tree: `tsc` 0, `npm run lint` 0, `npm test` 0 (`870` tests, `
 10. `--repeat 10` with a new event id -> exactly one `applied`, nine `duplicate`.
 11. Commit-order check (L7): start a burst, click Disable, wait for it to succeed, then send again -> must be 401. Do not compare `received_at` with `disabled_at`: both are transaction start times.
 12. Roles and UI: Deal Lead has no sync/unmatched links and gets restricted cards with no `list_sync_connections` call; External LP is redirected from all three routes; sandbox writes are disabled; HTML in a body shows as text; function logs contain only allowed fields.
+
+---
+
+## 13. Cycle 7 — AI Suggestions with Human Review (branch `cycle-7-hitl-ai`; migration `20261222000001`; NOT deployed)
+
+Scope (approved, narrower than the original roadmap): a **soft-circle amount** and the **verbatim sentence** it came from. No sentiment, objections, next steps, hard circles or closes. Extraction runs only when a user clicks Analyze.
+
+### 13.1 Table and visibility
+- `ai_suggestions`: source version (`source_event_id` = `communications.last_provider_event_id`), proposed cents, currency, quote, model, status, final cents, requester and decider. One row per (communication, deal, source version).
+- SELECT requires an internal role AND a source communication the caller can see now, so the strict Deal Lead rule and tombstones are inherited, not copied. The RPCs bypass RLS, so `private.ai_source_visible` mirrors those policies: **change both together**.
+- Guard trigger: proposal, identity and model are frozen; only `pending` can move; the quote can only become NULL.
+- **F2 closed:** the same migration revokes every `service_role` grant on `organizations`, `organization_members`, `organization_invitations` and `audit_logs`.
+
+### 13.2 RPCs (`SECURITY DEFINER`, `search_path = ''`)
+| RPC | Caller | Rules |
+| :--- | :--- | :--- |
+| `authorize_ai_extraction` | `authenticated` | Role, sandbox, visibility, eligible deal whose LP took part, text present and <= 16 KiB, 20 requests per org per 24 h. Returns an existing suggestion without using quota |
+| `record_ai_suggestion` | `service_role` only | Re-checks requester, source version (`FOR SHARE`), exact quote (`strpos`), fund currency. `ON CONFLICT DO NOTHING` |
+| `approve_ai_suggestion` | `authenticated` | Locks communication, then suggestion, then calls `move_deal_stage`. Same user + same amount replays; anything else decided is `ALREADY_DECIDED` |
+| `dismiss_ai_suggestion` | `authenticated` | Same visibility rules |
+
+- **No downgrade:** `move_deal_stage` itself allows `hard_circle -> soft_circle`. Approval accepts only `prospect`, `engaged` or `soft_circle`, at the exact `row_version` it passes on, so a concurrent move to hard circle ends in `STALE_WRITE`.
+- **Source change or delete:** `trg_50_ai_supersede` clears quotes and marks pending rows `superseded` inside the ingest transaction. An already approved amount stays: it is the user's decision.
+- The quota counts authorized requests, including ones where Gemini then fails.
+
+### 13.3 `ai-extract` Edge Function
+- `verify_jwt = true` + `getClaims()` -> authorize as the user -> Gemini -> Zod -> quote and money checks -> record as `service_role`. The SDK (`npm:@google/genai@3.12.0`) is imported only in `index.ts`.
+- Secrets: `GEMINI_API_KEY` (missing -> `NOT_CONFIGURED`, no quota used), optional `GEMINI_MODEL` (default `gemini-helium`).
+- Sent to Google: kind, date, subject and body. Never the participant list or ids. The body itself may contain names. Free-tier content may be used by Google and seen by reviewers: **synthetic data only**.
+- 30 s per attempt, 2 attempts, 40 s overall. Only `finishReason = STOP` proceeds.
+- `evidence.ts` widens the model's quote to the whole enclosing sentence before it is stored, so a clipped quote does not hide a negation in the same sentence ("we can no longer commit $25 million"). A blank line ends a sentence only after `.`, `!` or `?`; an unlisted abbreviation can still split one. Over 1000 characters, or the same quote in different sentences, is rejected.
+- `amount.ts` uses BigInt and accepts one money figure and one currency per sentence. Ranges, a second figure, another recognised currency, an unscaled amount under 100,000 or an amount cut out of a longer one give `no_commitment_found`. Known safe misses: "increase from $15M to $25M", "$25 million alongside our $1 billion platform", a USD amount in a sentence that says "Canadian".
+- **The reviewer is the only control for meaning.** Code does not detect a negated or conditional commitment, a negation in a neighbouring sentence, or a currency stated elsewhere in the message.
+- Logs: ids, outcome, model, finish reason, latency, sizes and token counts only.
+
+### 13.4 Audit
+`ai_suggestion.requested`, `.approved`, `.edited_and_approved`, `.dismissed`, `.superseded`. Metadata is deal id and model; never quotes or amounts. Approval also writes the normal deal event. `audit-display.ts` has an explicit allow-list for this prefix. Accepted: Deal Leads can read every audit row, so they can infer that a message they cannot see was analyzed for a deal (no text, amount or message id).
+
+### 13.5 App layer
+`src/lib/schemas/ai-suggestions.ts`, `src/lib/services/ai-suggestions.ts`, `src/actions/ai-suggestions.ts`. Actions use the cookie-bound client only. `countPendingSuggestions` returns `null` (not 0) when unknown.
+
+### 13.6 Local evidence
+Gates on the final tree: `tsc` 0, `npm run lint` 0, Vitest 0 (`1262` tests, `58` files), `deno check` 0 for all four functions, `npm run build` 0 (placeholder env). Security review: PASS, then PASS again after fixes; the last fixes (N1-N3, quote widening and money parsing) were checked by tests and a separate probe, not by a third review.
+
+The real `index.ts` was also run on Deno 2.9 against local stub servers (fake Supabase and fake Gemini): forged JWT, sandbox, 400/429/503, blocked, truncated, fabricated quote, nothing found, a hung provider (40 s timeout) and success. This proves the wiring, not model quality.
+
+### 13.7 PENDING / NOT YET RUN
+- Any real Gemini call: extraction quality, injection resistance, schema acceptance by `gemini-helium`, latency.
+- Hosted deploy, PostgREST embeds in the readers, and browser QA.
+- **No global cost ceiling:** the quota is per organization and a user can create several. Set a budget or quota cap at Google before deploying.
+- Two-connection checks: double approve, approve racing ingest or a hard-circle move, parallel requests at the quota limit.
+
+### 13.8 Deploy order (when approved; user runs)
+1. Finish the Cycle 6 deploy (§12.8). 2. `supabase db push`. 3. Set a spend or quota cap on the Google project, then `supabase secrets set GEMINI_API_KEY=...`. 4. `supabase functions deploy ai-extract`. 5. Send a synthetic email with `send-synthetic-event.mjs --body-text "We are pleased to commit $25 million to the fund."`, then Analyze, Edit & approve, and check the pipeline and activity log.

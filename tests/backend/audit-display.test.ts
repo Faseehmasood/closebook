@@ -28,7 +28,7 @@ describe("audit action labels", () => {
     expect(AUDIT_ACTION_LABELS["member.accepted"]).toBe("Invitation Consent Accepted");
     expect(AUDIT_ACTION_LABELS["lp_contact.deleted"]).toBe("LP Contact Deleted");
     expect(AUDIT_ACTION_LABELS["sandbox.seeded"]).toBe("Synthetic Sandbox Seeded");
-    expect(Object.keys(AUDIT_ACTION_LABELS)).toHaveLength(31);
+    expect(Object.keys(AUDIT_ACTION_LABELS)).toHaveLength(36);
   });
 
   it("labels all six Cycle 4 deal actions and falls back to the raw action", () => {
@@ -166,6 +166,37 @@ describe("summarizeAuditEntry", () => {
       }),
     );
     expect(s.contextChips).toEqual([]);
+  });
+
+  it("labels the five AI suggestion actions and shows only the model and a shortened deal id", () => {
+    for (const action of ["requested", "approved", "edited_and_approved", "dismissed", "superseded"]) {
+      expect(formatAuditActionLabel(`ai_suggestion.${action}`)).not.toBe(`ai_suggestion.${action}`);
+    }
+    const s = summarizeAuditEntry(
+      log("ai_suggestion.approved", {
+        deal_id: ID,
+        model: "gemini-helium",
+        changed_fields: ["stage"],
+        evidence_quote: "Canary commit of twenty five million",
+        quote: "Canary quote",
+        evidence: "Canary evidence",
+        amount: 25_000_000,
+        final_amount_cents: 2_500_000_000,
+        status: "approved",
+      }),
+    );
+    expect(s).toEqual({
+      label: "AI Suggestion Approved",
+      changedFields: [],
+      contextChips: [
+        { key: "Model", value: "gemini-helium" },
+        { key: "Deal", value: "aaaaaaaa…" },
+      ],
+    });
+    expect(
+      summarizeAuditEntry(log("ai_suggestion.requested", { deal_id: "not an id", model: "a sentence, not a model" }))
+        .contextChips,
+    ).toEqual([]);
   });
 
   it("humanizes enum-like values", () => {

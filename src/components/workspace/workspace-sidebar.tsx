@@ -4,13 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bot,
   Briefcase,
-  CalendarRange,
   FolderLock,
   Kanban,
   Landmark,
   LayoutDashboard,
+  ListChecks,
   Lock,
   Mail,
   RefreshCw,
@@ -19,10 +18,12 @@ import {
 } from "lucide-react";
 
 import { unmatchedHref } from "@/components/communications/communication-href";
+import { reviewHref } from "@/components/review/review-view";
 import { canManageSync, syncSettingsHref } from "@/components/sync/sync-view";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/utils";
 import { RoleBadge } from "@/components/workspace/role-badge";
+import { deriveReviewCapabilities } from "@/lib/schemas/ai-suggestions";
 import type { SupportedCurrency } from "@/lib/schemas/common";
 import type { OrgMemberRole } from "@/lib/schemas/organizations";
 
@@ -34,18 +35,36 @@ export interface WorkspaceSidebarProps {
   role: OrgMemberRole;
   pendingInvitationsCount: number;
   canViewCrm: boolean;
+  /** `null` = unknown; no number is shown for `null` or zero. */
+  pendingReviewCount?: number | null;
 }
 
-interface UpcomingNavItem {
-  label: string;
-  cycle: string;
-  icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+/** Internal roles only; `null` for external LPs. */
+function reviewNavItem(orgSlug: string, role: OrgMemberRole): { href: string } | null {
+  return deriveReviewCapabilities({ role, isSandbox: false }).canView
+    ? { href: reviewHref(orgSlug) }
+    : null;
 }
 
-const UPCOMING_NAV_ITEMS: readonly UpcomingNavItem[] = [
-  { label: "AI Intelligence", cycle: "Cycle 7", icon: Bot },
-  { label: "Roadshows", cycle: "Cycle 8", icon: CalendarRange },
-];
+function ReviewCount({
+  count,
+  className,
+}: {
+  count: number | null | undefined;
+  className: string;
+}): React.JSX.Element | null {
+  if (!count) return null;
+  return (
+    <>
+      <span aria-hidden="true" className={cn("rounded px-1.5 text-[11px] tabular-nums", className)}>
+        {count}
+      </span>
+      <span className="sr-only">
+        , {count} pending {count === 1 ? "suggestion" : "suggestions"}
+      </span>
+    </>
+  );
+}
 
 function crmNavItems(
   orgSlug: string,
@@ -97,6 +116,7 @@ export function WorkspaceSidebar({
   role,
   pendingInvitationsCount,
   canViewCrm,
+  pendingReviewCount,
 }: WorkspaceSidebarProps): React.JSX.Element {
   const pathname = usePathname();
   const overviewHref = `/app/${orgSlug}`;
@@ -106,6 +126,8 @@ export function WorkspaceSidebar({
   const isMembersActive =
     pathname === membersHref ||
     (typeof pathname === "string" && pathname.startsWith(`${membersHref}/`));
+  const review = reviewNavItem(orgSlug, role);
+  const isReviewActive = review !== null && isPathWithin(pathname, review.href);
 
   return (
     <aside
@@ -222,6 +244,27 @@ export function WorkspaceSidebar({
           </Link>
         </div>
 
+        {review ? (
+          <div className="space-y-1">
+            <Link
+              href={review.href}
+              aria-current={isReviewActive ? "page" : undefined}
+              className={cn(
+                "flex items-center justify-between rounded-md px-2.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isReviewActive
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-foreground hover:bg-secondary",
+              )}
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <ListChecks aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span>Review queue</span>
+              </span>
+              <ReviewCount count={pendingReviewCount} className="bg-amber-100 text-amber-950" />
+            </Link>
+          </div>
+        ) : null}
+
         {/* Funds & LP CRM */}
         <div className="space-y-1">
           <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -291,34 +334,6 @@ export function WorkspaceSidebar({
             })}
           </div>
         ) : null}
-
-        {/* Upcoming Domain Modules */}
-        <div className="space-y-1">
-          <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Capital Formation Roadmap
-          </p>
-          <ul className="space-y-0.5">
-            {UPCOMING_NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <li key={item.label}>
-                  <span
-                    aria-disabled="true"
-                    className="flex cursor-default items-center justify-between rounded-md px-2.5 py-2 text-xs text-muted-foreground/80"
-                  >
-                    <span className="inline-flex items-center gap-2.5">
-                      <Icon aria-hidden={true} className="h-3.5 w-3.5 shrink-0" />
-                      <span>{item.label}</span>
-                    </span>
-                    <span className="rounded border border-border bg-secondary/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                      {item.cycle}
-                    </span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
       </nav>
       )}
 
@@ -335,6 +350,7 @@ export interface WorkspaceMobileNavProps {
   pendingInvitationsCount: number;
   canViewCrm: boolean;
   role: OrgMemberRole;
+  pendingReviewCount?: number | null;
 }
 
 export function WorkspaceMobileNav({
@@ -342,6 +358,7 @@ export function WorkspaceMobileNav({
   pendingInvitationsCount,
   canViewCrm,
   role,
+  pendingReviewCount,
 }: WorkspaceMobileNavProps): React.JSX.Element {
   const pathname = usePathname();
   const overviewHref = `/app/${orgSlug}`;
@@ -374,6 +391,9 @@ export function WorkspaceMobileNav({
       </nav>
     );
   }
+
+  const review = reviewNavItem(orgSlug, role);
+  const isReviewActive = review !== null && isPathWithin(pathname, review.href);
 
   return (
     <nav
@@ -412,6 +432,23 @@ export function WorkspaceMobileNav({
         <Shield aria-hidden="true" className="h-3.5 w-3.5" />
         <span>Members &amp; RBAC</span>
       </Link>
+
+      {review ? (
+        <Link
+          href={review.href}
+          aria-current={isReviewActive ? "page" : undefined}
+          className={cn(
+            "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
+            isReviewActive
+              ? "bg-primary text-primary-foreground"
+              : "text-foreground hover:bg-secondary",
+          )}
+        >
+          <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>Review queue</span>
+          <ReviewCount count={pendingReviewCount} className="bg-amber-100 text-amber-950" />
+        </Link>
+      ) : null}
 
       {crmNavItems(orgSlug).map((item) => {
         const Icon = item.icon;
