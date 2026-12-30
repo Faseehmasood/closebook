@@ -21,9 +21,9 @@ import {
 } from "@/lib/services/organizations";
 
 export const metadata: Metadata = {
-  title: "Members & Role-Based Access Control",
+  title: "Members",
   description:
-    "Manage institutional workspace members, consent-gated invitations, and least-privilege role assignments.",
+    "Invite people to this workspace and set what each of them can do.",
 };
 
 export interface WorkspaceMembersPageProps {
@@ -58,7 +58,7 @@ export default async function WorkspaceMembersPage({
     <div className="space-y-8">
       {/* Header */}
       <section
-        aria-labelledby="members-rbac-heading"
+        aria-labelledby="members-heading"
         className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start"
       >
         <div className="space-y-1.5">
@@ -69,14 +69,13 @@ export default async function WorkspaceMembersPage({
             <RoleBadge role={currentMembership.role} />
           </div>
           <h1
-            id="members-rbac-heading"
+            id="members-heading"
             className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl"
           >
-            Members &amp; Role-Based Access Control
+            Members
           </h1>
           <p className="text-sm text-muted-foreground">
-            Manage GP Partners, IR Deal Leads, and External LP portal
-            invitations with database-enforced privilege boundaries.
+            Invite colleagues and external LPs, and set what each person can do.
           </p>
         </div>
 
@@ -85,44 +84,21 @@ export default async function WorkspaceMembersPage({
           className={buttonVariants({ variant: "outline", size: "sm" })}
         >
           <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
-          <span>Back to Overview</span>
+          <span>Back to Home</span>
         </Link>
       </section>
 
-      {/* Sandbox Read-Only Protection Banner */}
+      {/* Sandbox read-only notice */}
       {organization.isSandbox ? (
         <div
           role="status"
-          aria-label="Sandbox read-only protection active"
-          className="rounded-lg border border-amber-300 bg-amber-50/90 p-4 text-amber-950 shadow-sm"
+          className="flex items-start gap-3 rounded-lg border border-border bg-warning-tint p-4 text-warning"
         >
-          <div className="flex items-start gap-3">
-            <Lock
-              aria-hidden="true"
-              className="mt-0.5 h-5 w-5 shrink-0 text-amber-800"
-            />
-            <div className="space-y-1 text-xs leading-relaxed">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-semibold text-amber-950">
-                  Sandbox Read-Only Protection Enforced
-                </p>
-                <Badge variant="pending">Database Locked</Badge>
-              </div>
-              <p className="text-amber-900">
-                <span className="font-medium">{organization.name}</span> is
-                flagged with{" "}
-                <code className="rounded border border-amber-300 bg-white/80 px-1 py-0.5 font-mono text-[11px]">
-                  is_sandbox = true
-                </code>
-                . PostgreSQL Row-Level Security and{" "}
-                <code className="rounded border border-amber-300 bg-white/80 px-1 py-0.5 font-mono text-[11px]">
-                  BEFORE UPDATE / DELETE
-                </code>{" "}
-                triggers block member additions, role changes, and removals so
-                every portfolio reviewer inspects a consistent synthetic roster.
-              </p>
-            </div>
-          </div>
+          <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            This is a read-only sample workspace. Adding, changing and removing members is turned
+            off so every visitor sees the same team.
+          </p>
         </div>
       ) : null}
 
@@ -152,10 +128,12 @@ export default async function WorkspaceMembersPage({
 
       {/* Consent-Gated Member Invitation Form (Owners & Admins on Non-Sandbox Orgs) */}
       {currentMembership.canManageMembers ? (
-        <AddMemberForm
-          organizationId={organization.id}
-          callerRole={currentMembership.role}
-        />
+        <div className="max-w-[720px]">
+          <AddMemberForm
+            organizationId={organization.id}
+            callerRole={currentMembership.role}
+          />
+        </div>
       ) : null}
 
       {currentMembership.canManageMembers ? (

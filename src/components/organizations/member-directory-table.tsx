@@ -80,8 +80,7 @@ export function MemberDirectoryTable({
               </CardTitle>
             </div>
             <CardDescription>
-              Canonical RBAC roster enforced by PostgreSQL Row-Level Security
-              and self-escalation protection triggers.
+              Everyone with access to this workspace, and their role.
             </CardDescription>
           </div>
           <Badge variant="secondary" className="tabular-nums">
@@ -131,7 +130,7 @@ export function MemberDirectoryTable({
                           {primaryName}
                         </span>
                         {isSelf ? (
-                          <Badge variant="secondary" className="text-[11px]">
+                          <Badge variant="secondary" className="text-xs">
                             You
                           </Badge>
                         ) : null}

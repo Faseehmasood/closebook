@@ -12,7 +12,8 @@ import { usePipelineAction } from "@/hooks/use-pipeline-action";
 import { dismissAiSuggestionSchema } from "@/lib/schemas/ai-suggestions";
 
 /**
- * Cancel comes before the destructive button, so `showModal()` puts initial focus on Cancel.
+ * Cancel comes before the destructive button: the dialog focuses its first tabbable control on
+ * open, so initial focus lands on Cancel.
  */
 export function DismissDialog({
   organizationId,

@@ -32,7 +32,7 @@ export function WorkspaceTopbar({
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
-      <div className="flex min-h-16 flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+      <div className="flex min-h-[47px] flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-1.5 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center gap-3">
           {/* Mobile Brand Mark */}
           <Link
@@ -66,7 +66,7 @@ export function WorkspaceTopbar({
               {currentMembership.email &&
               currentMembership.displayName &&
               currentMembership.displayName !== currentMembership.email ? (
-                <p className="max-w-[180px] truncate font-mono text-[11px] text-muted-foreground">
+                <p className="max-w-[180px] truncate font-mono text-xs text-muted-foreground">
                   {currentMembership.email}
                 </p>
               ) : null}

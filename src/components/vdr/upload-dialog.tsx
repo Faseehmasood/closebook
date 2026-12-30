@@ -221,7 +221,7 @@ export function UploadDialog({
               className="block w-full text-sm text-foreground file:mr-3 file:rounded-md file:border file:border-border file:bg-secondary file:px-3 file:py-1.5 file:text-xs file:font-medium"
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             />
-            <p id={fileHintId} className="text-[11px] text-muted-foreground">
+            <p id={fileHintId} className="text-xs text-muted-foreground">
               PDF only, up to 25 MB. {VDR_UPLOAD_HONEST_NOTE}
             </p>
             {fileErr ? (
@@ -245,7 +245,7 @@ export function UploadDialog({
                 />
                 <span>Internal only (never visible to LPs)</span>
               </label>
-              <p id={visibilityNoteId} className="text-[11px] text-muted-foreground">
+              <p id={visibilityNoteId} className="text-xs text-muted-foreground">
                 {lockedVisibility
                   ? VDR_DEAL_LEAD_VISIBILITY_NOTE
                   : "Leave this on unless the document is meant for LPs. Sharing is a separate step."}

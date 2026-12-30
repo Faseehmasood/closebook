@@ -1,10 +1,18 @@
 import * as React from "react";
 import type { Metadata } from "next";
+import localFont from "next/font/local";
 
 import "./globals.css";
 import { InstitutionalFooter } from "@/components/layout/institutional-footer";
 import { InstitutionalHeader } from "@/components/layout/institutional-header";
 import { PublicChromeFrame } from "@/components/layout/public-chrome-frame";
+
+const inter = localFont({
+  src: "./fonts/InterVariable.woff2",
+  weight: "100 900",
+  display: "swap",
+  variable: "--font-inter",
+});
 
 export const metadata: Metadata = {
   title: {
@@ -23,7 +31,7 @@ export default function RootLayout({
   children,
 }: RootLayoutProps): React.JSX.Element {
   return (
-    <html lang="en">
+    <html lang="en" className={inter.variable}>
       <body className="flex min-h-screen flex-col bg-background font-sans text-foreground antialiased">
         <a
           href="#main-content"

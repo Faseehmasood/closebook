@@ -212,3 +212,26 @@ Click **Edit & approve** -> confirm the amount -> `approveAiSuggestionAction` ->
 1. **How do you stop prompt injection from moving money?** The model has no tools and its output can only become one `pending` row. Quotes and amounts are checked in code, and a person approves. Injection can waste a reviewer's time, not change a deal.
 2. **A colleague moves the deal to hard circle while you approve. What happens?** Approval accepts the stage only at the exact `row_version` it passes on, and `move_deal_stage` compares that version on the locked row. The approval fails with `STALE_WRITE` and everything rolls back. The two-connection proof is still NOT RUN.
 3. **The LP's email is deleted after extraction. Where can the quote survive?** Not in the database: a trigger clears it in the ingest transaction, and audit rows and logs never held it. A browser tab that is already open keeps it until refresh. An approved amount stays, because it is the user's decision.
+
+---
+
+## Cycle 8.1 — Truth & Foundation
+
+### 1. Key Trade-Offs (Option A vs Option B)
+- **Hide invitee emails in RLS (A) vs in the UI (B).** Chose A: a Deal Lead can call PostgREST directly, so a UI filter protects nothing. Audit rows are immutable, so old rows are hidden, not rewritten.
+- **Radix for the shared dialog (A) vs the native `<dialog>` (B).** Chose A: menus, a drawer and toasts must stack with dialogs in 8.2. Cost: we now provide guarantees the browser gave for free.
+- **Anti-framing headers (A) vs a full script policy (B).** Chose A now: a script policy needs a nonce per request. We say plainly that this does not stop script injection.
+
+### 2. Reviewer Lessons — Mistakes Caught & Why They Matter
+1. **Replacing a browser feature means listing its guarantees first.** The native modal made the page behind it inert; Radix does not. While a close was saving, Shift+Tab reached a live button on another deal. All tests were green; the review found it by reading, and a real browser confirmed it.
+2. **"Restores focus" was only true with a trigger.** Radix returns focus to its own trigger component. We have none, so focus would have been lost on every dialog that relied on the default.
+3. **A truth fix needs a search for the opposite claim.** We hid invitee emails while the README still said the audit log never stores raw emails.
+4. **Fail closed includes how you sign out.** Demo visitors share one account, so a global sign-out on one visitor's error would log everyone out.
+
+### 3. End-to-End Flow Trace (a Deal Lead opens the Activity log)
+Click **Activity log** -> Server Component loads the workspace context (External LPs are redirected here, before any read) -> `listOrganizationAuditLogs(orgId, 100)` -> cookie-bound client -> Postgres applies `audit_logs_select_deal_lead`: own org, no invitation rows, no row with an `email` key -> rows mapped to labels -> table, with a note that invitation events are visible to owners and admins.
+
+### 4. Interview Questions & Model Answers
+1. **Why two policies instead of one with a CASE?** Permissive policies are OR-ed, so each role's rule reads on its own and the Owner rule cannot be loosened by editing the Deal Lead rule.
+2. **All fields are disabled while saving. Why is that a focus problem?** A disabled element cannot hold focus, so the browser drops it to `body`. The trap has nothing to hold and Tab continues in the page behind. Focus must move to the dialog container.
+3. **Does `frame-ancestors 'none'` protect against XSS?** No. It stops another site from framing our Approve button. Injected script would run in our own page; that needs a script policy.

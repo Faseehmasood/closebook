@@ -62,7 +62,7 @@ export function GrantPortalAccessForm({
             error={action.fieldErrors.membershipId?.[0]}
             hint={
               noMembers
-                ? "No eligible members: every active External LP is already linked, or none exist. Invite the person as an External LP on Members & RBAC, or revoke their other link first."
+                ? "No eligible members: every active External LP is already linked, or none exist. Invite the person as an External LP on the Members page, or revoke their other link first."
                 : linkListIncomplete
                   ? "Not every existing link could be checked. A member already linked to another institution will be refused; revoke that link first."
                   : "Only active External LP members without a link to any institution are listed."

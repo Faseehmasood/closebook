@@ -28,7 +28,7 @@ export async function InstitutionalHeader(): Promise<React.JSX.Element> {
               <span className="text-sm font-semibold tracking-tight text-foreground">
                 Closebook
               </span>
-              <span className="text-[11px] font-medium text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 Capital Formation &amp; IR
               </span>
             </span>

@@ -63,7 +63,7 @@ export function SignOutButton({
         )}
       </Button>
       {errorMessage ? (
-        <span role="alert" className="text-[11px] font-medium text-destructive">
+        <span role="alert" className="text-xs font-medium text-destructive">
           {errorMessage}
         </span>
       ) : null}

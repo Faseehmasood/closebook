@@ -52,7 +52,7 @@ export function OrgSwitcher({
           value={currentOrgSlug}
           disabled={isPending || memberships.length === 0}
           onChange={handleWorkspaceChange}
-          wrapperClassName="w-56 sm:w-72"
+          wrapperClassName="w-44 sm:w-72"
           className="h-8 text-xs font-medium"
         >
           {memberships.map((membership) => (
@@ -85,7 +85,7 @@ export function OrgSwitcher({
       ) : memberships.length > 1 ? (
         <Badge
           variant="secondary"
-          className="hidden gap-1 text-[11px] tabular-nums xl:inline-flex"
+          className="hidden gap-1 text-xs tabular-nums xl:inline-flex"
         >
           <ArrowLeftRight aria-hidden="true" className="h-3 w-3 text-primary" />
           <span>{memberships.length} Sandbox Orgs</span>

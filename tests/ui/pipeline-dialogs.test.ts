@@ -17,7 +17,7 @@ vi.mock("@/actions/pipeline", () => ({
 import { recordDealCloseAction } from "@/actions/pipeline";
 import { PipelineActionsHost } from "@/components/pipeline/actions-host";
 import {
-  handleDialogCloseEvent,
+  getModalDialogHandlers,
   shouldBlockEscapeKey,
 } from "@/components/pipeline/modal-dialog";
 import {
@@ -148,7 +148,7 @@ describe("dialog server output", () => {
     "%s dialog renders no UUID or request id (nothing is generated during render)",
     (_name, element) => {
       const html = renderToStaticMarkup(element);
-      expect(html).toContain("<dialog");
+      expect(html).toContain('role="dialog"');
       expect(html).toContain("aria-labelledby=");
       // The create dialog lists its option ids (props); nothing else may look like an id.
       expect(html.replaceAll(OPTION_ID, "")).not.toMatch(UUID);
@@ -198,7 +198,7 @@ describe("dialog server output", () => {
         children: React.createElement("p", null, "board"),
       }),
     );
-    expect(html).not.toContain("<dialog");
+    expect(html).not.toContain('role="dialog"');
     expect(html).not.toMatch(UUID);
   });
 });
@@ -493,22 +493,18 @@ describe("RecordCloseDialog submission (mocked recordDealCloseAction)", () => {
     expect(attemptBefore).not.toBeNull();
 
     const onCancel = vi.fn();
-    const element = {
-      open: true,
-      showModal: vi.fn((): void => {
-        element.open = true;
-      }),
-    };
+    // Rebuilt on each use, as the component does on each render.
+    const handlers = () =>
+      getModalDialogHandlers({ preventClose: dialog.inFlight.current, onClose: onCancel });
     for (let i = 0; i < 3; i += 1) {
       expect(shouldBlockEscapeKey("Escape", dialog.inFlight.current)).toBe(true);
-      // Worst case: the browser closed the <dialog> anyway (Chromium skips `cancel` on a
-      // repeated Escape without user activation) and fires `close`.
-      element.open = false;
-      handleDialogCloseEvent({ preventClose: dialog.inFlight.current, dialog: element, onClose: onCancel });
-      expect(element.open).toBe(true);
+      const event = { preventDefault: vi.fn() };
+      handlers().onEscapeKeyDown(event);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+      // Even if a close request got through, it is not reported while saving.
+      handlers().onOpenChange(false);
     }
     expect(onCancel).not.toHaveBeenCalled();
-    expect(element.showModal).toHaveBeenCalledTimes(3);
     expect(dialog.attemptRef.current).toBe(attemptBefore);
 
     pending.resolve({ success: true, data: mutation(false, null) });
@@ -518,7 +514,10 @@ describe("RecordCloseDialog submission (mocked recordDealCloseAction)", () => {
 
     // Not saving any more: Escape closes normally.
     expect(shouldBlockEscapeKey("Escape", dialog.inFlight.current)).toBe(false);
-    handleDialogCloseEvent({ preventClose: dialog.inFlight.current, dialog: element, onClose: onCancel });
+    const escape = { preventDefault: vi.fn() };
+    handlers().onEscapeKeyDown(escape);
+    expect(escape.preventDefault).not.toHaveBeenCalled();
+    handlers().onOpenChange(false);
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
@@ -530,7 +529,7 @@ describe("RecordCloseDialog submission (mocked recordDealCloseAction)", () => {
     expect(shouldBlockEscapeKey("Escape", dialog.inFlight.current)).toBe(false);
     expect(shouldBlockEscapeKey("Enter", true)).toBe(false);
     const onCancel = vi.fn();
-    handleDialogCloseEvent({ preventClose: false, dialog: null, onClose: onCancel });
+    getModalDialogHandlers({ preventClose: false, onClose: onCancel }).onOpenChange(false);
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(dialog.generateId).toHaveBeenCalledTimes(1);
   });

@@ -1,7 +1,7 @@
 # Closebook — Backend, Database & Security Guide (`docs/BACKEND.md`)
 
 > **Primary Owners:** `db-backend-builder` & `integrations-ai-builder` (Updated by Orchestrator in Step 6 of every cycle).
-> **Current State:** Cycles 1-6 are merged to `main` (`13bd36f`). Cycle 7 (AI suggestions, §13) is built on `cycle-7-hitl-ai` and is **not merged or deployed**. Hosted `closebook-dev` holds the four Cycle 2-5 migrations and `vdr-access`, without seed data; Cycles 6 and 7 are not deployed. `1262` Vitest tests in `58` files. Cycle 4 F1 two-connection check: still NOT RUN. Cycle 2 follow-ups are in §7.
+> **Current State:** Cycles 1-7 are merged to `main` (`691f559`). Hosted `closebook-dev` holds the six Cycle 2-7 migrations, `vdr-access` and `ai-extract`, without seed data. `sync-ingest` and `sync-connections` are **not claimed as deployed**. PR 8.1 (§14) is built on `cycle-8-1-truth-foundation`; its migration is **not on hosted yet**. `1328` Vitest tests in `62` files. Cycle 4 F1 two-connection check: still NOT RUN. Cycle 2 follow-ups are in §7.
 
 ---
 
@@ -41,9 +41,9 @@
 2. **Funds & LP CRM (Cycle 3, done):** `funds`, `lp_institutions`, `lp_contacts` (§9)
 3. **Pipeline & Commitments (Cycle 4, done, merged):** `deals`, `deal_commitments`, `deal_stage_events` (§10)
 4. **Virtual Data Room (Cycle 5, built, deployed to `closebook-dev`):** `lp_portal_access`, `vdr_folders`, `vdr_documents`, `vdr_document_versions`, `vdr_permissions`, `vdr_access_logs` + private Storage bucket `vdr-documents` (§11)
-5. **Communications & Sync (Cycle 6, merged, not deployed):** `sync_connections`, `communications`, `communication_participants`, `webhook_events` (§12)
-6. **AI Deal Intelligence (Cycle 7, built, not deployed):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed', 'superseded')`) (§13)
-7. **Investor Roadshows (Cycle 8):** `roadshows`, `roadshow_meetings`, `meeting_briefs`
+5. **Communications & Sync (Cycle 6, merged, migration on `closebook-dev`):** `sync_connections`, `communications`, `communication_participants`, `webhook_events` (§12)
+6. **AI Deal Intelligence (Cycle 7, merged, deployed to `closebook-dev`):** `ai_suggestions` (`status IN ('pending', 'approved', 'dismissed', 'superseded')`) (§13)
+7. **Fundraise Desk (Cycle 8.2, not started):** `deal_plans`, `lp_activities` (`docs/CYCLE_8_BLUEPRINT.md`)
 
 ---
 
@@ -77,7 +77,7 @@ Attach `BEFORE UPDATE` triggers on `organization_members` and sensitive tables b
 | `organizations` | `id` | Active member | None directly (`create_organization_with_owner` RPC) | `owner`, `admin` (name, currency) | `owner` only | `BEFORE UPDATE/DELETE` immutability (slug, creator, sandbox flag), sandbox lock, audit `AFTER` triggers | 2 |
 | `organization_members` | `organization_id` | Active members of same org (RBAC policy) | None directly (definer RPCs only) | `owner`, `admin` on role/status; self may edit own `display_name` | `owner`, `admin` | `BEFORE UPDATE` blocks self-escalation, admin touching owners, `organization_id`/`user_id`/`email` change, `status = 'invited'` (CHECK); last-active-owner protection takes `FOR UPDATE` on the org row first | 2 |
 | `organization_invitations` | `organization_id` | `owner`, `admin` of that org only | None (RPC only) | None (trigger always raises `42501`) | None directly (revoke / accept RPCs) | `UNIQUE(organization_id, email)`, email CHECK equals `lower(btrim(email))`, `expires_at` default now()+14 days; acceptable only while inviter is still an active owner/admin allowed to grant the role | 2 |
-| `audit_logs` | `organization_id` | Internal team of that org | None directly (written by triggers/RPCs) | Never (trigger) | Never while org exists (trigger) | Immutable; deleted only by org cascade | 2 |
+| `audit_logs` | `organization_id` | Internal team of that org; Deal Leads never see invitation rows or rows with an `email` key (§14.1) | None directly (written by triggers/RPCs) | Never (trigger) | Never while org exists (trigger) | Immutable; deleted only by org cascade | 2 |
 | `funds` | `organization_id` | `owner`, `admin`, `deal_lead` | `owner`, `admin` (non-sandbox) | `owner`, `admin` (non-sandbox) | No grant, no policy | `currency` immutable; archive = `status='archived'` (read-only until restored) | 3 |
 | `lp_institutions` | `organization_id` | `owner`, `admin`, `deal_lead` | same three (non-sandbox) | same three; archive/unarchive `owner`/`admin` only | No grant, no policy | Archived rows read-only; unarchive may rename in the same UPDATE | 3 |
 | `lp_contacts` | `organization_id` | `owner`, `admin`, `deal_lead` | same three (non-sandbox) | same three; archive/unarchive `owner`/`admin` only | `owner`, `admin` | Composite FK; one active primary; unarchive may change email; read-only under an archived institution | 3 |
@@ -372,7 +372,7 @@ Workspace **Alderbrook Capital Partners**, fund **QA Test Fund I**, LP/investor 
 
 ---
 
-## 12. Cycle 6 — Signed Email & Meeting Sync (merged in `13bd36f`; migration `20261211000001`; NOT deployed)
+## 12. Cycle 6 — Signed Email & Meeting Sync (merged in `13bd36f`; migration `20261211000001` on `closebook-dev`; sync functions not claimed as deployed)
 
 Scope: a **synthetic** provider only. No Gmail/Outlook OAuth, sending, attachments, HTML, manual matching or AI.
 
@@ -407,7 +407,7 @@ Scope: a **synthetic** provider only. No Gmail/Outlook OAuth, sending, attachmen
 Gates on the final tree: `tsc` 0, `npm run lint` 0, `npm test` 0 (`870` tests, `53` files), `deno check` 0 for all three functions, `npm run build` 0 (copy without `.env.local`, placeholder env). Security review: Phase 1 PASS (M1, M2, then N1 fixed), Phase 2 PASS (M1 fixed). CI passed on the merge commit `13bd36f`.
 
 ### 12.7 PENDING / NOT YET RUN
-- Hosted deploy, grants/catalog checks and the manual checks below.
+- `sync-ingest` / `sync-connections` deploy status and the manual checks below. The migration itself is on `closebook-dev`.
 - Real Deno streaming and `cancel()`; hosted gateway behaviour with `verify_jwt = false`; bundling of `../_shared`; `getClaims()`; secret injection; PostgREST cursor/timestamp formats.
 - Two-session concurrency: parallel duplicates, rotate/disable racing ingest, lock fairness, deadlock freedom.
 
@@ -427,7 +427,7 @@ Gates on the final tree: `tsc` 0, `npm run lint` 0, `npm test` 0 (`870` tests, `
 
 ---
 
-## 13. Cycle 7 — AI Suggestions with Human Review (branch `cycle-7-hitl-ai`; migration `20261222000001`; NOT deployed)
+## 13. Cycle 7 — AI Suggestions with Human Review (merged in `691f559`; migration `20261222000001` and `ai-extract` deployed to `closebook-dev`)
 
 Scope (approved, narrower than the original roadmap): a **soft-circle amount** and the **verbatim sentence** it came from. No sentiment, objections, next steps, hard circles or closes. Extraction runs only when a user clicks Analyze.
 
@@ -471,10 +471,41 @@ Gates on the final tree: `tsc` 0, `npm run lint` 0, Vitest 0 (`1262` tests, `58`
 The real `index.ts` was also run on Deno 2.9 against local stub servers (fake Supabase and fake Gemini): forged JWT, sandbox, 400/429/503, blocked, truncated, fabricated quote, nothing found, a hung provider (40 s timeout) and success. This proves the wiring, not model quality.
 
 ### 13.7 PENDING / NOT YET RUN
-- Any real Gemini call: extraction quality, injection resistance, schema acceptance by `gemini-helium`, latency.
-- Hosted deploy, PostgREST embeds in the readers, and browser QA.
-- **No global cost ceiling:** the quota is per organization and a user can create several. Set a budget or quota cap at Google before deploying.
+- **Done (user-reported):** hosted deploy and a browser check of the review flow against live `gemini-helium`.
+- Still open: extraction quality over many messages, and injection resistance with a live model.
+- **No global cost ceiling:** the quota is per organization and a user can create several. Keep a budget or quota cap set at Google.
 - Two-connection checks: double approve, approve racing ingest or a hard-circle move, parallel requests at the quota limit.
 
-### 13.8 Deploy order (when approved; user runs)
+### 13.8 Deploy order (for a new environment; user runs)
 1. Finish the Cycle 6 deploy (§12.8). 2. `supabase db push`. 3. Set a spend or quota cap on the Google project, then `supabase secrets set GEMINI_API_KEY=...`. 4. `supabase functions deploy ai-extract`. 5. Send a synthetic email with `send-synthetic-event.mjs --body-text "We are pleased to commit $25 million to the fund."`, then Analyze, Edit & approve, and check the pipeline and activity log.
+
+---
+
+## 14. Cycle 8.1 — Truth & Foundation (branch `cycle-8-1-truth-foundation`; migration `20261230000001`; NOT on hosted yet)
+
+### 14.1 Audit log: invitee emails hidden from Deal Leads
+M2-M7 write an email into `audit_logs.metadata` in three places only (`member.invited`, `member.invitation_superseded`, `member.invitation_revoked`), always with `entity_type = 'organization_invitation'` and the key `email`. The old policy let every internal role read them through PostgREST. Two policies replace it:
+
+| `audit_logs` SELECT | Owner/Admin | Deal Lead | External LP, non-member | Anon, `service_role` |
+| :--- | :--- | :--- | :--- | :--- |
+| `audit_logs_select_owner_admin`, `audit_logs_select_deal_lead` | All rows of the org | All except invitation rows and any row with an `email` key | 0 rows | Denied |
+
+- Audit rows are immutable, so old rows are hidden, not rewritten. Writes stay denied for everyone.
+- **Until `20261230000001` is on hosted, Deal Leads there can still read invitee emails.** Push it soon after merge.
+- **Rule for new audit events:** put ids and field names in metadata, never an address. A new key such as `invitee_email` would not be caught by the policy; `tests/rls/audit-invitee-privacy.rls.test.ts` checks the rows it generates (seed, invites, deals, LP contacts, portal links, roles), but not sync, AI or VDR document events.
+- The policy follows the role in each workspace: someone who is Deal Lead in one and Owner in another still sees invitations in the second.
+
+### 14.2 Sandbox sign-in guard (`signInSandboxAction`)
+- Lands only in a workspace with `is_sandbox = true` (canonical slug first, then any other). It never falls back to a real workspace or `/app`.
+- No sandbox, a query error, a malformed row or a thrown error returns `SANDBOX_AUTH_FAILED` and signs out with `scope: "local"`. Global scope would end the session of every other visitor, because they share one demo account.
+- Known edge: if a visitor signs in as themselves in another tab and then launches the demo from an old login tab, a failed launch also signs that browser out. Their other sessions are untouched.
+- Open: the shared demo user can still change its own password. Fix before a public demo.
+
+### 14.3 Response headers (`next.config.ts`, every route)
+`Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`. This stops another site framing the Approve button. **It is not protection against script injection:** there is no `script-src`.
+
+### 14.4 Hosted step (user runs)
+`supabase db push` applies `20261230000001`; any order with the app deploy. Then, as a Deal Lead, open the Activity log and check that no invitation event is listed.
+
+### 14.5 Local evidence
+`tsc` 0, `npm run lint` 0, `npm test` 0 (`1328` tests, `62` files), `npm run build` 0 (placeholder env). Policies tested in PGlite only. `npm audit` reports 7 findings: 2 critical (vitest, tinypool: test tools), 2 high (zod, postcss), 3 moderate (next, minimatch, `@vitest/mocker`). `next` and `zod` are runtime dependencies. All were there before the six new packages; the fixes for all but minimatch are major upgrades and need their own PR.

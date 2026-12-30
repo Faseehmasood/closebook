@@ -233,7 +233,7 @@ export default async function VdrDocumentPage({
               capabilities.canOpenDocuments ? undefined : "Opening documents is disabled in the read-only sandbox."
             }
           />
-          <p className="max-w-3xl text-[11px] text-muted-foreground">
+          <p className="max-w-3xl text-xs text-muted-foreground">
             {VDR_LINK_TTL_COPY} {VDR_POPUP_HINT}
           </p>
         </div>
@@ -262,7 +262,7 @@ export default async function VdrDocumentPage({
                 documentTitle={document.title}
                 expectedRowVersion={document.rowVersion}
               />
-              <p className="text-[11px] text-muted-foreground">{VDR_REPLACEMENT_NOTE}</p>
+              <p className="text-xs text-muted-foreground">{VDR_REPLACEMENT_NOTE}</p>
             </div>
           ) : null}
           {capabilities.canArchiveDocument ? (

@@ -29,7 +29,7 @@ export function OwnerAdminRestricted({
       </CardHeader>
       <CardContent>
         <Link href={`/app/${orgSlug}`} className={buttonVariants({ variant: "outline" })}>
-          Back to Overview
+          Back to Home
         </Link>
       </CardContent>
     </Card>

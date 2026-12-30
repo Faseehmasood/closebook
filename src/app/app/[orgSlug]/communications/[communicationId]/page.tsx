@@ -70,7 +70,7 @@ export default async function CommunicationDetailPage({
         className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         <ArrowLeft aria-hidden="true" />
-        <span>{isManager ? "Unmatched communications" : "LP Directory"}</span>
+        <span>{isManager ? "Unmatched messages" : "LPs"}</span>
       </Link>
 
       <header className="space-y-2">

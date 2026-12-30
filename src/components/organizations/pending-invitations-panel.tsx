@@ -84,7 +84,7 @@ export function PendingInvitationsPanel({
         </div>
         <CardDescription>
           Closebook enforces explicit consent before activating workspace
-          membership. Review your invited role and accept below to unlock tenant
+          membership. Review your invited role and accept below to unlock workspace
           access.
         </CardDescription>
       </CardHeader>
@@ -119,7 +119,7 @@ export function PendingInvitationsPanel({
                       {invite.organizationName}
                     </span>
                     <RoleBadge role={invite.role} />
-                    <Badge variant="outline" className="font-mono text-[11px]">
+                    <Badge variant="outline" className="font-mono text-xs">
                       {invite.baseCurrency}
                     </Badge>
                   </div>

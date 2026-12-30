@@ -160,7 +160,7 @@ async function FundPipelineContent({
                     href={`/app/${orgSlug}/lps`}
                     className="text-primary underline underline-offset-4"
                   >
-                    LP Directory
+                    LPs
                   </Link>{" "}
                   first.
                 </p>

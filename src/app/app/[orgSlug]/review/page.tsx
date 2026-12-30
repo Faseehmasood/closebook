@@ -132,7 +132,7 @@ export default async function ReviewQueuePage({
                 href={`/app/${organization.slug}/lps`}
                 className={buttonVariants({ variant: "outline", size: "sm" })}
               >
-                Go to LP Directory
+                Go to LPs
               </Link>
             </EmptyState>
           ) : null}

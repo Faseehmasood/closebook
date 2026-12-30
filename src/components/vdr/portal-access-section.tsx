@@ -112,7 +112,7 @@ export async function PortalAccessSection({
               <li key={link.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <div className="min-w-0">
                   <p className="break-words text-sm font-medium text-foreground">{label}</p>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     Linked {safeVdrDate(link.grantedAt)}
                     {member && member.status !== "active" ? (
                       <Badge variant="pending" className="ml-2">
@@ -130,7 +130,7 @@ export async function PortalAccessSection({
         </ul>
       )}
       {revokedCount > 0 ? (
-        <p className="text-[11px] text-muted-foreground tabular-nums">
+        <p className="text-xs text-muted-foreground tabular-nums">
           {revokedCount} revoked {revokedCount === 1 ? "link" : "links"} kept for the record.
         </p>
       ) : null}

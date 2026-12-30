@@ -69,7 +69,7 @@ export function MemberRowActions({
 
   if (isTargetOwnerProtectedFromAdmin) {
     return (
-      <Badge variant="outline" className="gap-1 text-[11px] text-muted-foreground">
+      <Badge variant="outline" className="gap-1 text-xs text-muted-foreground">
         <Shield aria-hidden="true" className="h-3 w-3 text-primary" />
         <span>Owner Protected</span>
       </Badge>

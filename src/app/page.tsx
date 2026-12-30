@@ -104,9 +104,9 @@ export default async function HomePage(): Promise<React.JSX.Element> {
       {/* Hero & Workspace Posture Section */}
       <section aria-labelledby="hero-heading" className="space-y-6">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Badge variant="default">Cycle 2 Active</Badge>
+          <Badge variant="default">Synthetic Data Demo</Badge>
           <Badge variant="outline" className="text-muted-foreground">
-            Multi-Tenant Auth, Organizations, RBAC &amp; PostgreSQL RLS
+            Multi-tenant workspaces with PostgreSQL row-level security
           </Badge>
         </div>
 
@@ -119,9 +119,9 @@ export default async function HomePage(): Promise<React.JSX.Element> {
             Relations
           </h1>
           <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Closebook unifies GP fundraise pipelines, commitment ledgers,
-            watermarked Virtual Data Rooms, and human-in-the-loop AI deal
-            intelligence on a database-isolated multi-tenant foundation.
+            Closebook brings together GP fundraise pipelines, commitment
+            ledgers, private data rooms with access history, and AI soft-circle
+            suggestions that a person must approve.
           </p>
         </div>
 
@@ -314,11 +314,11 @@ export default async function HomePage(): Promise<React.JSX.Element> {
                 Actions.
               </p>
               {envStatus.configured ? (
-                <p className="truncate rounded border border-border bg-secondary/70 px-2 py-1 font-mono text-[11px] text-foreground">
+                <p className="truncate rounded border border-border bg-secondary/70 px-2 py-1 font-mono text-xs text-foreground">
                   {envStatus.env.NEXT_PUBLIC_APP_URL}
                 </p>
               ) : (
-                <p className="rounded border border-amber-200 bg-amber-50/70 px-2 py-1 font-mono text-[11px] text-amber-900">
+                <p className="rounded border border-amber-200 bg-amber-50/70 px-2 py-1 font-mono text-xs text-amber-900">
                   Awaiting .env.local configuration
                 </p>
               )}
@@ -371,12 +371,12 @@ export default async function HomePage(): Promise<React.JSX.Element> {
             </CardHeader>
             <CardContent className="space-y-2 text-xs leading-relaxed text-muted-foreground">
               <p>
-                All future Gemini LP extractions persist strictly with{" "}
+                Gemini suggests only a soft-circle amount, with the quote it came
+                from. It is saved with{" "}
                 <code className="rounded bg-secondary px-1 py-0.5 font-mono text-foreground">
                   status = &apos;pending&apos;
                 </code>{" "}
-                and source quotes—never mutating live commitments without
-                explicit GP approval.
+                and no commitment changes until a person approves it.
               </p>
             </CardContent>
           </Card>
@@ -421,7 +421,7 @@ export default async function HomePage(): Promise<React.JSX.Element> {
                 <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
                   {formatCompactCurrencyFromCents(FUND_TARGET_CENTS, "USD")}
                 </p>
-                <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
                   {formatExactCurrencyFromCents(FUND_TARGET_CENTS, "USD")} hard
                   cap target
                 </p>
@@ -437,7 +437,7 @@ export default async function HomePage(): Promise<React.JSX.Element> {
                     "USD",
                   )}
                 </p>
-                <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
                   {formatExactCurrencyFromCents(
                     HARD_CIRCLE_COMMITMENTS_CENTS,
                     "USD",
@@ -456,7 +456,7 @@ export default async function HomePage(): Promise<React.JSX.Element> {
                     "USD",
                   )}
                 </p>
-                <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums">
                   {formatExactCurrencyFromCents(
                     SOFT_CIRCLE_PIPELINE_CENTS,
                     "USD",
@@ -468,7 +468,7 @@ export default async function HomePage(): Promise<React.JSX.Element> {
           </CardHeader>
 
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
                 <caption className="sr-only">
                   Synthetic institutional LP commitment pipeline for Redwood
@@ -517,7 +517,7 @@ export default async function HomePage(): Promise<React.JSX.Element> {
                             "USD",
                           )}
                         </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                        <div className="mt-0.5 font-mono text-xs text-muted-foreground">
                           {formatExactCurrencyFromCents(
                             lp.commitmentCents,
                             "USD",

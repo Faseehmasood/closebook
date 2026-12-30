@@ -29,12 +29,11 @@ export default function RootNotFound(): React.JSX.Element {
             </Badge>
           </div>
           <CardTitle as="h1" className="text-xl">
-            Requested Workspace Resource Not Found
+            Page Not Found
           </CardTitle>
           <CardDescription>
-            The route you requested does not exist in this Closebook workspace
-            or requires an authenticated organization context introduced in
-            Cycle 2.
+            The page you requested does not exist, or you need to sign in to a
+            workspace to see it.
           </CardDescription>
         </CardHeader>
 

@@ -310,7 +310,7 @@ describe("review queue", () => {
 describe("dismiss confirmation", () => {
   it("is not open until asked for", async () => {
     const html = await renderQueue();
-    expect(html).not.toContain("<dialog");
+    expect(html).not.toContain('role="dialog"');
     expect(dismissAiSuggestionAction).not.toHaveBeenCalled();
   });
 
@@ -495,7 +495,7 @@ describe("navigation", () => {
   it.each(["owner", "admin", "deal_lead"] as const)("%s sees the queue with its count", (role) => {
     for (const html of render(role, 3)) {
       expect(html).toContain(`href="/app/${SLUG}/review"`);
-      expect(html).toContain("Review queue");
+      expect(html).toContain(">Review</span>");
       expect(html).toContain("pending suggestions");
       expect(html).not.toMatch(/Roadmap|Cycle \d|Roadshows|AI Intelligence/);
     }
@@ -503,7 +503,7 @@ describe("navigation", () => {
 
   it.each([null, 0])("count %s shows no number", (count) => {
     for (const html of render("owner", count)) {
-      expect(html).toContain("Review queue");
+      expect(html).toContain(">Review</span>");
       expect(html).not.toContain("pending suggestion");
     }
   });
@@ -526,7 +526,7 @@ describe("navigation", () => {
   it("layout: a failed count does not break the workspace", async () => {
     mocks.countPendingSuggestions.mockRejectedValue(new Error("canary"));
     const html = await renderLayout();
-    expect(html).toContain("Review queue");
+    expect(html).toContain(">Review</span>");
     expect(html).toContain("child");
     expect(html).not.toContain("pending suggestion");
   });
