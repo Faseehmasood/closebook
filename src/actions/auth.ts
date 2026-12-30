@@ -18,14 +18,22 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const CANONICAL_SANDBOX_SLUG = "redwood-crest-capital";
 
-interface SandboxMembershipOrgJoin {
-  slug: string;
-  is_sandbox?: boolean;
-}
+const SANDBOX_AUTH_FAILED_MESSAGE =
+  "Unable to launch the sandbox demo session. Verify sandbox seed users and credentials.";
 
-interface SandboxMembershipLookupRow {
-  organizations: SandboxMembershipOrgJoin | SandboxMembershipOrgJoin[];
-}
+const sandboxOrgJoinSchema = z.object({
+  slug: z.string().min(1),
+  is_sandbox: z.boolean(),
+});
+
+const sandboxMembershipRowsSchema = z.array(
+  z.object({
+    organizations: z.union([
+      sandboxOrgJoinSchema,
+      z.array(sandboxOrgJoinSchema),
+    ]),
+  }),
+);
 
 function toFieldErrors(error: z.ZodError): Record<string, string[]> {
   const flattened = error.flatten().fieldErrors;
@@ -66,6 +74,58 @@ async function revokeImmediateSession(
   if (!globalFailed) {
     return;
   }
+  try {
+    await supabase.auth.signOut({ scope: "local" });
+  } catch {
+    // Nothing more can be done; the generic error is still returned to the caller.
+  }
+}
+
+/**
+ * The slug of the sandbox workspace the demo user may land in: the canonical one if it is a
+ * sandbox, otherwise the first other sandbox. A non-sandbox workspace is never returned.
+ * Returns null on a query error, an unexpected row shape, or when no sandbox exists.
+ */
+async function findSandboxWorkspaceSlug(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  userId: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("organization_members")
+    .select("organizations!inner(slug, is_sandbox)")
+    .eq("user_id", userId)
+    .eq("status", "active");
+
+  if (error) {
+    return null;
+  }
+
+  const rows = sandboxMembershipRowsSchema.safeParse(data);
+  if (!rows.success) {
+    return null;
+  }
+
+  const sandboxSlugs = rows.data
+    .flatMap((row) => row.organizations)
+    .filter((organization) => organization.is_sandbox)
+    .map((organization) => organization.slug);
+
+  return (
+    sandboxSlugs.find((slug) => slug === CANONICAL_SANDBOX_SLUG) ??
+    sandboxSlugs[0] ??
+    null
+  );
+}
+
+/**
+ * Best-effort removal of the session a failed sandbox launch just created. Never throws.
+ *
+ * LOCAL scope on purpose (do NOT use `revokeImmediateSession` or global scope): all visitors
+ * share one demo account, so a global sign-out would log every other visitor out.
+ */
+async function discardSandboxSession(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+): Promise<void> {
   try {
     await supabase.auth.signOut({ scope: "local" });
   } catch {
@@ -242,48 +302,25 @@ export async function signInSandboxAction(): Promise<
   if (error || !data.user) {
     return {
       success: false,
-      error:
-        "Unable to launch the sandbox demo session. Verify sandbox seed users and credentials.",
+      error: SANDBOX_AUTH_FAILED_MESSAGE,
       code: "SANDBOX_AUTH_FAILED",
     };
   }
 
-  let redirectTo = "/app";
-
+  let slug: string | null = null;
   try {
-    const { data: membershipRows } = await supabase
-      .from("organization_members")
-      .select("organizations!inner(slug, is_sandbox)")
-      .eq("user_id", data.user.id)
-      .eq("status", "active");
-
-    const slugs: { slug: string; isSandbox: boolean }[] = [];
-    for (const row of (membershipRows ??
-      []) as unknown as SandboxMembershipLookupRow[]) {
-      const joined = Array.isArray(row.organizations)
-        ? row.organizations[0]
-        : row.organizations;
-      if (joined && typeof joined.slug === "string" && joined.slug.length > 0) {
-        slugs.push({
-          slug: joined.slug,
-          isSandbox: Boolean(joined.is_sandbox),
-        });
-      }
-    }
-
-    const canonicalMatch = slugs.find(
-      (entry) => entry.slug === CANONICAL_SANDBOX_SLUG,
-    );
-    const firstSandbox = slugs.find((entry) => entry.isSandbox);
-    const firstWorkspace = slugs[0];
-    const resolvedSlug =
-      canonicalMatch?.slug ?? firstSandbox?.slug ?? firstWorkspace?.slug;
-
-    if (resolvedSlug) {
-      redirectTo = `/app/${resolvedSlug}`;
-    }
+    slug = await findSandboxWorkspaceSlug(supabase, data.user.id);
   } catch {
-    redirectTo = "/app";
+    slug = null;
+  }
+
+  if (slug === null) {
+    await discardSandboxSession(supabase);
+    return {
+      success: false,
+      error: SANDBOX_AUTH_FAILED_MESSAGE,
+      code: "SANDBOX_AUTH_FAILED",
+    };
   }
 
   safeRevalidateLayout("/");
@@ -291,7 +328,7 @@ export async function signInSandboxAction(): Promise<
   return {
     success: true,
     data: {
-      redirectTo,
+      redirectTo: `/app/${slug}`,
     },
   };
 }

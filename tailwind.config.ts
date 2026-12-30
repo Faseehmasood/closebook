@@ -39,6 +39,26 @@ const config: Config = {
         accent: {
           DEFAULT: "hsl(var(--accent))",
           foreground: "hsl(var(--accent-foreground))",
+          strong: "hsl(var(--accent-strong))",
+        },
+        // Status colours: text on its own tint, e.g. `bg-warning-tint text-warning`.
+        positive: {
+          DEFAULT: "hsl(var(--positive))",
+          tint: "hsl(var(--positive-tint))",
+        },
+        warning: {
+          DEFAULT: "hsl(var(--warning))",
+          tint: "hsl(var(--warning-tint))",
+        },
+        negative: {
+          DEFAULT: "hsl(var(--negative))",
+          tint: "hsl(var(--negative-tint))",
+        },
+        // One navy ramp: the darker, the more certain the money. Always add a text label.
+        money: {
+          soft: "hsl(var(--money-soft))",
+          hard: "hsl(var(--money-hard))",
+          closed: "hsl(var(--money-closed))",
         },
         destructive: {
           DEFAULT: "hsl(var(--destructive))",

@@ -170,7 +170,7 @@ export function DraftList({
                 >
                   {title}
                 </Link>
-                <p className="text-[11px] text-muted-foreground tabular-nums">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {isReplacement ? `Replacement, version ${version.versionNumber}` : "New document"}
                   {folder ? ` · ${folder}` : ""} · {version.originalFilename} · declared{" "}
                   {formatVdrBytes(version.declaredSizeBytes)} · started {safeVdrDate(version.createdAt)}
@@ -188,11 +188,11 @@ export function DraftList({
               </p>
             ) : null}
             {isReplacement ? (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 The document&apos;s current version is unchanged until this upload is confirmed.
               </p>
             ) : null}
-            {plan.note ? <p className="text-[11px] text-muted-foreground">{plan.note}</p> : null}
+            {plan.note ? <p className="text-xs text-muted-foreground">{plan.note}</p> : null}
             <DraftActionButtons
               organizationId={organizationId}
               versionId={version.id}

@@ -252,6 +252,140 @@ describe("Cycle 2 Auth Server Actions & Auth Read Services", () => {
   });
 });
 
+describe("signInSandboxAction fails closed outside sandbox workspaces", () => {
+  const savedEnv = { ...process.env };
+
+  const FAILURE = {
+    success: false,
+    error:
+      "Unable to launch the sandbox demo session. Verify sandbox seed users and credentials.",
+    code: "SANDBOX_AUTH_FAILED",
+  };
+
+  interface LookupResult {
+    data: unknown;
+    error: { message: string } | null;
+  }
+
+  function mockLookup(run: () => Promise<LookupResult>): void {
+    mockFrom.mockReturnValueOnce({
+      select: () => ({ eq: () => ({ eq: run }) }),
+    });
+  }
+
+  function membership(
+    slug: string,
+    isSandbox: boolean,
+  ): { organizations: { slug: string; is_sandbox: boolean } } {
+    return { organizations: { slug, is_sandbox: isSandbox } };
+  }
+
+  function expectOnlyLocalSignOut(): void {
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(mockSignOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(mockSignOut).not.toHaveBeenCalledWith({ scope: "global" });
+    expect(mockRevalidatePath).not.toHaveBeenCalled();
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    process.env.NEXT_PUBLIC_SUPABASE_URL = VALID_SUPABASE_URL;
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = VALID_PUBLISHABLE_KEY;
+    process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
+    process.env.SANDBOX_DEMO_EMAIL = "elena.vance@redwoodcrest.example";
+    process.env.SANDBOX_DEMO_PASSWORD = "SandboxDemoPassword2026!";
+
+    mockCreateServerSupabaseClient.mockResolvedValue({
+      auth: {
+        signInWithPassword: mockSignInWithPassword,
+        signOut: mockSignOut,
+      },
+      from: mockFrom,
+    });
+    mockSignInWithPassword.mockResolvedValue({
+      data: { user: { id: ELENA_ID } },
+      error: null,
+    });
+    mockSignOut.mockResolvedValue({ error: null });
+  });
+
+  afterEach(() => {
+    process.env = { ...savedEnv };
+  });
+
+  it("uses another sandbox when the canonical slug is not a sandbox, without signing out", async () => {
+    mockLookup(async () => ({
+      data: [
+        membership("redwood-crest-capital", false),
+        membership("solstice-municipal-partners", true),
+      ],
+      error: null,
+    }));
+
+    expect(await signInSandboxAction()).toEqual({
+      success: true,
+      data: { redirectTo: "/app/solstice-municipal-partners" },
+    });
+    expect(mockSignOut).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, () => Promise<LookupResult>]>([
+    [
+      "only non-sandbox workspaces (including the canonical slug)",
+      async () => ({
+        data: [
+          membership("redwood-crest-capital", false),
+          membership("kestrel-heritage-office", false),
+        ],
+        error: null,
+      }),
+    ],
+    ["no memberships", async () => ({ data: [], error: null })],
+    ["null rows", async () => ({ data: null, error: null })],
+    [
+      "a query error, even alongside a sandbox row",
+      async () => ({
+        data: [membership("redwood-crest-capital", true)],
+        error: { message: "permission denied" },
+      }),
+    ],
+    [
+      "a malformed row",
+      async () => ({
+        data: [{ organizations: { slug: "redwood-crest-capital" } }],
+        error: null,
+      }),
+    ],
+    [
+      "a thrown lookup error",
+      async () => {
+        throw new Error("network down");
+      },
+    ],
+  ])("fails with a local sign-out on %s", async (_label, run) => {
+    mockLookup(run);
+
+    expect(await signInSandboxAction()).toEqual(FAILURE);
+    expectOnlyLocalSignOut();
+  });
+
+  it.each<[string, () => Promise<{ error: { message: string } | null }>]>([
+    ["returns an error", async () => ({ error: { message: "boom" } })],
+    [
+      "throws",
+      async () => {
+        throw new Error("boom");
+      },
+    ],
+  ])("still returns SANDBOX_AUTH_FAILED when sign-out %s", async (_label, signOut) => {
+    mockLookup(async () => ({ data: [], error: null }));
+    mockSignOut.mockImplementation(signOut);
+
+    expect(await signInSandboxAction()).toEqual(FAILURE);
+    expectOnlyLocalSignOut();
+  });
+});
+
 describe("Cycle 2 Organization Server Actions & Read Services", () => {
   const savedEnv = { ...process.env };
 

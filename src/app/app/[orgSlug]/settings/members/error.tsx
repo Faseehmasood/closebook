@@ -67,7 +67,7 @@ export default function WorkspaceMembersError({
           </Button>
           <Link href="/app" className={buttonVariants({ variant: "outline" })}>
             <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-            <span>Workspace Overview</span>
+            <span>Back to Workspaces</span>
           </Link>
         </CardFooter>
       </Card>

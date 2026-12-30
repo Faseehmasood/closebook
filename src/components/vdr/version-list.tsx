@@ -73,7 +73,7 @@ export function VersionList({
                     Version {version.versionNumber}
                     <span className="ml-2 break-all font-normal text-muted-foreground">{version.originalFilename}</span>
                   </p>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     Uploaded by {uploaderName} · started {safeVdrDate(version.createdAt)}
                     {version.finalizedAt ? ` · finalized ${safeVdrDate(version.finalizedAt)}` : ""} ·{" "}
                     {version.sizeBytes !== null
@@ -92,7 +92,7 @@ export function VersionList({
               {version.effectiveStatus === "expired" ? (
                 <p className="text-xs text-foreground">{describeVdrFailureReason("expired")}</p>
               ) : null}
-              {plan?.note ? <p className="text-[11px] text-muted-foreground">{plan.note}</p> : null}
+              {plan?.note ? <p className="text-xs text-muted-foreground">{plan.note}</p> : null}
               {plan && plan.actions.length > 0 ? (
                 <DraftActionButtons
                   organizationId={organizationId}

@@ -75,12 +75,12 @@ export function OpenPdfButton({
         <span>{isPending ? "Preparing link..." : "Open PDF"}</span>
       </Button>
       {disabled && disabledReason ? (
-        <span id={reasonId} className="text-[11px] text-muted-foreground">
+        <span id={reasonId} className="text-xs text-muted-foreground">
           {disabledReason}
         </span>
       ) : null}
       {error ? (
-        <span id={errorId} role="alert" className="max-w-xs text-[11px] font-medium text-destructive">
+        <span id={errorId} role="alert" className="max-w-xs text-xs font-medium text-destructive">
           {error}
         </span>
       ) : null}

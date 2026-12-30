@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { claimDialogSlot } from "@/components/pipeline/dialog-slot";
 import { ApproveDialog, type ApproveMode } from "@/components/review/approve-dialog";
 import { DismissDialog } from "@/components/review/dismiss-dialog";
 import type { SuggestionSnapshot } from "@/components/review/review-view";
@@ -33,6 +34,8 @@ export function ReviewActionsHost({
   /** The button that opened the dialog, to give focus back after Cancel. */
   const openerRef = React.useRef<HTMLElement | null>(null);
 
+  const slot = React.useRef(false);
+
   React.useEffect(() => {
     if (message) noticeRef.current?.focus();
   }, [message]);
@@ -45,6 +48,7 @@ export function ReviewActionsHost({
 
   const actions: ReviewActions = {
     open: (snapshot, mode) => {
+      if (!claimDialogSlot(slot)) return;
       openerRef.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setMessage(null);
@@ -53,10 +57,12 @@ export function ReviewActionsHost({
   };
 
   function close(): void {
+    slot.current = false;
     setDialog(null);
   }
 
   function complete(text: string): void {
+    slot.current = false;
     openerRef.current = null;
     setDialog(null);
     setMessage(text);

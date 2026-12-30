@@ -17,6 +17,21 @@ export type ActiveDialog =
   | { kind: "release"; deal: DealSnapshot }
   | { kind: "void"; commitment: CommitmentSnapshot };
 
+/** One instance per subject: typed amounts and request ids must never carry to another deal. */
+export function getPipelineDialogKey(dialog: ActiveDialog): string {
+  switch (dialog.kind) {
+    case "create":
+      return "create";
+    case "move":
+      return `move:${dialog.deal.id}:${dialog.target.stage}`;
+    case "close":
+    case "release":
+      return `${dialog.kind}:${dialog.deal.id}`;
+    case "void":
+      return `void:${dialog.commitment.id}`;
+  }
+}
+
 export interface PipelineActionsApi {
   open: (dialog: ActiveDialog) => void;
 }

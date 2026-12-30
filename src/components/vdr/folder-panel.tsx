@@ -128,7 +128,7 @@ function FolderRow({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-foreground">{folder.name}</p>
-            <p className="text-[11px] text-muted-foreground tabular-nums">
+            <p className="text-xs text-muted-foreground tabular-nums">
               {folder.itemCount} {folder.itemCount === 1 ? "item" : "items"}
             </p>
           </div>

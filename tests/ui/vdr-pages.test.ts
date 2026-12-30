@@ -112,6 +112,7 @@ import FundsPage from "@/app/app/[orgSlug]/funds/page";
 import LpInstitutionPage from "@/app/app/[orgSlug]/lps/[institutionId]/page";
 import LpDirectoryPage from "@/app/app/[orgSlug]/lps/page";
 import WorkspaceOverviewPage from "@/app/app/[orgSlug]/page";
+import WorkspaceActivityPage from "@/app/app/[orgSlug]/settings/activity/page";
 import WorkspaceMembersPage from "@/app/app/[orgSlug]/settings/members/page";
 import DealDetailPage from "@/app/app/[orgSlug]/pipeline/deals/[dealId]/page";
 import PipelinePage from "@/app/app/[orgSlug]/pipeline/page";
@@ -398,11 +399,12 @@ describe("external LP routing", () => {
     ["pipeline", () => PipelinePage({ ...orgParams, searchParams: Promise.resolve({}) })],
     ["deal detail", () => DealDetailPage({ params: Promise.resolve({ orgSlug: SLUG, dealId: DOC_A }) })],
     ["settings/members", () => WorkspaceMembersPage({ params: Promise.resolve({ orgSlug: SLUG }) })],
+    ["settings/activity", () => WorkspaceActivityPage(orgParams)],
     ["VDR document", () => VdrDocumentPage({ params: Promise.resolve({ orgSlug: SLUG, documentId: DOC_A }) })],
   ];
 
-  it("covers all 8 internal routes", () => {
-    expect(ROUTES).toHaveLength(8);
+  it("covers all 9 internal routes", () => {
+    expect(ROUTES).toHaveLength(9);
   });
 
   it.each(ROUTES)(

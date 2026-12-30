@@ -43,7 +43,7 @@ function FieldNotes({
   return (
     <>
       {hint ? (
-        <p id={ids.hintId} className="text-[11px] text-muted-foreground">
+        <p id={ids.hintId} className="text-xs text-muted-foreground">
           {hint}
         </p>
       ) : null}

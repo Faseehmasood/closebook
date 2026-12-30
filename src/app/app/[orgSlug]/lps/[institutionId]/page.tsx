@@ -123,7 +123,7 @@ export default async function LpInstitutionPage({
         className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         <ArrowLeft aria-hidden="true" />
-        <span>LP Directory</span>
+        <span>LPs</span>
       </Link>
 
       <header className="space-y-2">

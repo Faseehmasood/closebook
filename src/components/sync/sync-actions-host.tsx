@@ -4,6 +4,7 @@ import * as React from "react";
 import { KeyRound, Plus } from "lucide-react";
 
 import { SuccessNote } from "@/components/crm/form-feedback";
+import { claimDialogSlot } from "@/components/pipeline/dialog-slot";
 import { CreateConnectionDialog } from "@/components/sync/create-connection-dialog";
 import { DisableConnectionDialog } from "@/components/sync/disable-connection-dialog";
 import { type ConnectionTarget, RotateKeyDialog } from "@/components/sync/rotate-key-dialog";
@@ -33,11 +34,17 @@ export function SyncActionsHost({
   const [active, setActive] = React.useState<ActiveDialog | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
 
+  const slot = React.useRef(false);
+
   const open = React.useCallback((dialog: ActiveDialog): void => {
+    if (!claimDialogSlot(slot)) return;
     setNotice(null);
     setActive(dialog);
   }, []);
-  const close = React.useCallback((): void => setActive(null), []);
+  const close = React.useCallback((): void => {
+    slot.current = false;
+    setActive(null);
+  }, []);
 
   return (
     <OpenDialogContext.Provider value={open}>
@@ -68,7 +75,7 @@ export function SyncActionsHost({
           target={active.target}
           onClose={close}
           onDisabled={(alreadyDisabled) => {
-            setActive(null);
+            close();
             setNotice(
               alreadyDisabled
                 ? "This connection was already disabled. Nothing changed."

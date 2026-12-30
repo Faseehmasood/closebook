@@ -17,7 +17,7 @@ function Stat({
     <div className="rounded-lg border border-border bg-card p-4 shadow-sm">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1 text-lg font-semibold tabular-nums text-foreground">{value}</dd>
-      {note ? <dd className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">{note}</dd> : null}
+      {note ? <dd className="mt-0.5 text-xs tabular-nums text-muted-foreground">{note}</dd> : null}
     </div>
   );
 }

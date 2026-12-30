@@ -6,9 +6,11 @@ import { CheckCircle2, X } from "lucide-react";
 import {
   type ActiveDialog,
   type DialogCommonProps,
+  getPipelineDialogKey,
   PipelineActionsProvider,
 } from "@/components/pipeline/actions-context";
 import { CreateDealDialog } from "@/components/pipeline/create-deal-dialog";
+import { claimDialogSlot } from "@/components/pipeline/dialog-slot";
 import { MoveDealDialog } from "@/components/pipeline/move-deal-dialog";
 import { CloseResultNotice } from "@/components/pipeline/pipeline-notices";
 import { RecordCloseDialog } from "@/components/pipeline/record-close-dialog";
@@ -48,8 +50,10 @@ export function PipelineActionsHost({
   const openerRef = React.useRef<HTMLElement | null>(null);
   const focusAfterClose = React.useRef<FocusTarget>(null);
   const noticeRef = React.useRef<HTMLDivElement>(null);
+  const slot = React.useRef(false);
 
   const open = React.useCallback((dialog: ActiveDialog): void => {
+    if (!claimDialogSlot(slot)) return;
     openerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setNotice(null);
@@ -57,11 +61,13 @@ export function PipelineActionsHost({
   }, []);
 
   const cancel = React.useCallback((): void => {
+    slot.current = false;
     focusAfterClose.current = "opener";
     setActive(null);
   }, []);
 
   const complete = React.useCallback((next: HostNotice): void => {
+    slot.current = false;
     focusAfterClose.current = "notice";
     setNotice(next);
     setActive(null);
@@ -81,6 +87,7 @@ export function PipelineActionsHost({
     }
   }, [active, notice]);
 
+  const dialogKey = active ? getPipelineDialogKey(active) : undefined;
   const api = React.useMemo(() => ({ open }), [open]);
   const common: DialogCommonProps = {
     organizationId,
@@ -126,17 +133,17 @@ export function PipelineActionsHost({
       {children}
 
       {active?.kind === "create" ? (
-        <CreateDealDialog {...common} fundId={fundId} fundName={fundName} lpOptions={lpOptions} />
+        <CreateDealDialog key={dialogKey} {...common} fundId={fundId} fundName={fundName} lpOptions={lpOptions} />
       ) : null}
       {active?.kind === "move" ? (
-        <MoveDealDialog {...common} deal={active.deal} target={active.target} />
+        <MoveDealDialog key={dialogKey} {...common} deal={active.deal} target={active.target} />
       ) : null}
-      {active?.kind === "close" ? <RecordCloseDialog {...common} deal={active.deal} /> : null}
+      {active?.kind === "close" ? <RecordCloseDialog key={dialogKey} {...common} deal={active.deal} /> : null}
       {active?.kind === "release" ? (
-        <ReleaseOpenAmountDialog {...common} deal={active.deal} />
+        <ReleaseOpenAmountDialog key={dialogKey} {...common} deal={active.deal} />
       ) : null}
       {active?.kind === "void" ? (
-        <VoidCommitmentDialog {...common} commitment={active.commitment} />
+        <VoidCommitmentDialog key={dialogKey} {...common} commitment={active.commitment} />
       ) : null}
     </PipelineActionsProvider>
   );

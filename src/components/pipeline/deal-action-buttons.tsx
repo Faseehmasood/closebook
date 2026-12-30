@@ -99,7 +99,7 @@ export function DealActionButtons({
 
 function ActionNote({ lead }: { lead: boolean }): React.JSX.Element {
   return (
-    <p className="text-[11px] leading-snug text-muted-foreground">
+    <p className="text-xs leading-snug text-muted-foreground">
       {lead
         ? "Closes are recorded by a GP Owner or Admin"
         : "Closes can be recorded once the fund is Raising"}

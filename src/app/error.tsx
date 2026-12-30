@@ -40,9 +40,8 @@ export default function RootErrorBoundary({
             Workspace View Temporarily Unavailable
           </CardTitle>
           <CardDescription>
-            An unexpected rendering interruption occurred while preparing this
-            view. Multi-tenant isolation boundaries and canonical fund records
-            remain intact.
+            Something went wrong while loading this page. Please retry, or
+            return to the start page.
           </CardDescription>
         </CardHeader>
 

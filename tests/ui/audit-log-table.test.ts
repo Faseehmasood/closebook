@@ -112,11 +112,12 @@ describe("AuditLogTable", () => {
 
   it("keeps the restricted and empty states and the screen-reader caption", () => {
     const restricted = render([], { canViewAuditLogs: false });
-    expect(restricted).toContain("Least-Privilege Enforced");
+    expect(restricted).toContain("Restricted");
+    expect(restricted).not.toContain("audit_logs");
     expect(restricted).not.toContain("<table");
 
     const empty = render([]);
-    expect(empty).toContain("No governance events recorded yet");
+    expect(empty).toContain("No activity recorded yet");
 
     const populated = render([log({})]);
     expect(populated).toContain('<caption class="sr-only">');

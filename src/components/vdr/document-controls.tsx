@@ -100,7 +100,7 @@ function ShareForm({
         </Button>
       </div>
       {blockedReason ? (
-        <p id={reasonId} className="text-[11px] text-muted-foreground">
+        <p id={reasonId} className="text-xs text-muted-foreground">
           {blockedReason}
         </p>
       ) : null}
@@ -185,7 +185,7 @@ export function SharingControls({
             <li key={grant.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
               <div className="min-w-0">
                 <p className="text-sm font-medium text-foreground">{grant.lpInstitutionName}</p>
-                <p className="text-[11px] text-muted-foreground tabular-nums">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   Shared {safeVdrDate(grant.grantedAt)}
                 </p>
               </div>

@@ -39,7 +39,7 @@ export function TextAreaField({
         {...props}
       />
       {hint ? (
-        <p id={hintId} className="text-[11px] text-muted-foreground">
+        <p id={hintId} className="text-xs text-muted-foreground">
           {hint}
         </p>
       ) : null}

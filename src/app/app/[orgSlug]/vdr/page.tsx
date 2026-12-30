@@ -152,7 +152,7 @@ async function VdrFundContent({
             </EmptyState>
           ) : (
             <>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {VDR_LINK_TTL_COPY} {VDR_POPUP_HINT}
               </p>
               <DocumentList
@@ -173,7 +173,7 @@ async function VdrFundContent({
             </>
           )}
           {partition.archivedCount > 0 ? (
-            <p className="text-[11px] text-muted-foreground tabular-nums">
+            <p className="text-xs text-muted-foreground tabular-nums">
               {partition.archivedCount} archived {partition.archivedCount === 1 ? "document is" : "documents are"} not listed.
             </p>
           ) : null}

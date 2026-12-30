@@ -14,7 +14,7 @@ vi.mock("@/actions/sync-connections", () => ({
   disableSyncConnectionAction: vi.fn(),
 }));
 
-import { handleDialogCloseEvent } from "@/components/pipeline/modal-dialog";
+import { getModalDialogHandlers } from "@/components/pipeline/modal-dialog";
 import { CreateConnectionDialog } from "@/components/sync/create-connection-dialog";
 import { DisableConnectionDialog } from "@/components/sync/disable-connection-dialog";
 import { RotateKeyDialog } from "@/components/sync/rotate-key-dialog";
@@ -101,15 +101,17 @@ describe("signing secret lifecycle", () => {
     expect(action).toHaveBeenCalledTimes(1);
   });
 
-  it("is locked against Escape while saving and while revealed, and re-opens if closed", () => {
+  it("is locked against Escape while saving and while revealed, and ignores a close request", () => {
     expect(isSecretDialogLocked(INITIAL_SECRET_DIALOG_STATE)).toBe(false);
     expect(isSecretDialogLocked({ phase: "submitting" })).toBe(true);
     expect(isSecretDialogLocked({ phase: "revealed", secret })).toBe(true);
 
-    const showModal = vi.fn();
     const onClose = vi.fn();
-    handleDialogCloseEvent({ preventClose: true, dialog: { open: false, showModal }, onClose });
-    expect(showModal).toHaveBeenCalledTimes(1);
+    const handlers = getModalDialogHandlers({ preventClose: true, onClose });
+    const event = { preventDefault: vi.fn() };
+    handlers.onEscapeKeyDown(event);
+    handlers.onOpenChange(false);
+    expect(event.preventDefault).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
   });
 

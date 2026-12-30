@@ -197,7 +197,7 @@ describe("deal lead", () => {
     mocks.getWorkspaceContextBySlug.mockResolvedValue(context("deal_lead"));
     const html = renderToStaticMarkup(await detailPage());
     expect(html).toContain("Fund IV follow-up");
-    expect(html).toContain("LP Directory");
+    expect(html).toContain("<span>LPs</span>");
     expect(html).not.toContain("/communications/unmatched");
     expect(html.toLowerCase()).not.toMatch(/(?<!aria-)hidden/);
   });

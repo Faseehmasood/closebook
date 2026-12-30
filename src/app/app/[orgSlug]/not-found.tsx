@@ -26,17 +26,15 @@ export default function WorkspaceOrgNotFound(): React.JSX.Element {
               <ShieldAlert className="h-5 w-5" />
             </span>
             <Badge variant="secondary" className="tabular-nums">
-              404 · Tenant Boundary
+              404 · Not Found
             </Badge>
           </div>
           <CardTitle as="h1" className="text-xl">
             Workspace Not Found or Access Restricted
           </CardTitle>
           <CardDescription>
-            This workspace URL does not correspond to an active organization
-            membership on your account. To preserve strict multi-tenant
-            confidentiality, Closebook returns a uniform response regardless of
-            whether another firm owns this slug.
+            You are not a member of a workspace at this address. Closebook shows
+            the same message whether or not such a workspace exists.
           </CardDescription>
         </CardHeader>
 
@@ -46,8 +44,7 @@ export default function WorkspaceOrgNotFound(): React.JSX.Element {
             <span className="font-medium text-foreground">
               Workspace Onboarding &amp; Invitations
             </span>{" "}
-            to review and accept your pending consent invite before entering the
-            workspace.
+            to review and accept your invitation before opening the workspace.
           </p>
         </CardContent>
 

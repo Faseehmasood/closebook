@@ -34,7 +34,7 @@ export function PipelineBoard({
     <div
       role="group"
       aria-label="Pipeline board by stage"
-      className="grid auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2"
+      className="relative grid auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-2"
     >
       {STAGE_ORDER.map((stage) => {
         const items = grouped[stage];
@@ -54,7 +54,7 @@ export function PipelineBoard({
                   aria-label on a span is not reliably announced. */}
               <span
                 aria-hidden="true"
-                className="rounded bg-card px-1.5 py-0.5 text-[11px] tabular-nums text-foreground"
+                className="rounded bg-card px-1.5 py-0.5 text-xs tabular-nums text-foreground"
               >
                 {items.length}
               </span>

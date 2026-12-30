@@ -64,7 +64,7 @@ export function LpPortalList({
         </div>
       ) : (
         <section aria-label="Shared documents" className="space-y-3">
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {VDR_LINK_TTL_COPY} {VDR_POPUP_HINT}
           </p>
           <div className="rounded-lg border border-border bg-card shadow-sm">

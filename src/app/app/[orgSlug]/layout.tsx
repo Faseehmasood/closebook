@@ -1,6 +1,7 @@
 import * as React from "react";
 import { redirect } from "next/navigation";
 
+import { Toaster } from "@/components/ui/sonner";
 import {
   WorkspaceMobileNav,
   WorkspaceSidebar,
@@ -96,9 +97,10 @@ export default async function WorkspaceOrgLayout({
           tabIndex={-1}
           className="flex-1 px-4 py-6 focus:outline-none sm:px-6 lg:px-8 lg:py-8"
         >
-          <div className="mx-auto max-w-6xl">{children}</div>
+          <div className="mx-auto max-w-[1600px]">{children}</div>
         </main>
       </div>
+      <Toaster />
     </div>
   );
 }

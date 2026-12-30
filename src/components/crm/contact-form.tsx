@@ -71,7 +71,7 @@ export function ContactForm({
   }
 
   return (
-    <form noValidate onSubmit={handleSubmit} className="space-y-4">
+    <form noValidate onSubmit={handleSubmit} className="max-w-[720px] space-y-4">
       <FormAlert failure={failure} onReload={snapshot ? onCancel : undefined} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <TextField

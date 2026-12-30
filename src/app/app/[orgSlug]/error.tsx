@@ -38,12 +38,11 @@ export default function WorkspaceOrgError({
             <Badge variant="pending">Workspace Recovery</Badge>
           </div>
           <CardTitle as="h1" className="text-xl">
-            Workspace Overview Temporarily Unavailable
+            This Page Could Not Be Loaded
           </CardTitle>
           <CardDescription>
-            An unexpected interruption occurred while rendering this workspace.
-            Multi-tenant isolation boundaries and canonical records remain
-            intact.
+            Something went wrong while loading this page. This does not mean your
+            records are missing. Please retry.
           </CardDescription>
         </CardHeader>
 
@@ -63,7 +62,7 @@ export default function WorkspaceOrgError({
         <CardFooter className="flex flex-wrap items-center gap-3">
           <Button type="button" onClick={() => reset()}>
             <RefreshCw aria-hidden="true" className="h-4 w-4" />
-            <span>Retry Workspace View</span>
+            <span>Retry</span>
           </Button>
           <Link href="/app" className={buttonVariants({ variant: "outline" })}>
             <ArrowLeft aria-hidden="true" className="h-4 w-4" />

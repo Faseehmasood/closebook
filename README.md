@@ -11,7 +11,7 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 - **Database-enforced multi-tenancy and RBAC:** Every tenant table enforces PostgreSQL Row-Level Security (RLS) scoped via `(SELECT auth.uid())` and organization membership helpers. Role boundaries (`owner`, `admin`, `deal_lead`, `external_lp`) are enforced in RLS policies, column/table privileges, and `SECURITY DEFINER` RPCs rather than by hiding UI buttons.
 - **Zero `service_role` in the Next.js application:** `src/` operates strictly with cookie-bound user sessions. Privileged storage signing and external webhook boundaries live exclusively in Supabase Edge Functions paired with narrow database RPCs.
 - **No client `SELECT` on private storage:** The private `vdr-documents` bucket grants clients `INSERT`-only access to server-issued upload paths. Clients cannot list objects, download directly, or mint signed URLs from the browser SDK.
-- **Append-only, PII-minimized audit trail:** Mutations record actor, action, target IDs, and field-level context without writing raw emails, phone numbers, secrets, or signed URLs to audit logs or function logs.
+- **Append-only, PII-minimized audit trail:** Mutations record actor, action, target IDs, and field-level context without phone numbers, secrets, or signed URLs. The one exception for email addresses is invitation events, which name the invitee; only owners and admins can read those rows.
 - **Honest security boundaries:** Access logs record link issuance rather than claiming proof of document views; token TTLs are documented as link lifetimes rather than hard access cutoffs.
 
 ---
@@ -39,14 +39,15 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 | **Cycle 3** | Funds & LP CRM (`lp_institutions`, `lp_contacts`), escaped search (`%`, `_`), currency-aware filters, safe pagination, append-only audit logs | Shipped |
 | **Cycle 4** | Capital Pipeline (deals, commitments, stage workflow), optimistic concurrency (`row_version`), field-level non-PII audit history | Shipped |
 | **Cycle 5** | Virtual Data Room (VDR) and isolated External LP Portal (`vdr-access` Edge Function, versioned PDFs, selective LP sharing, permanent revocation) | Shipped |
-| **Cycle 6** | **Idempotent Email & Meeting Sync:** synthetic signed webhook receiver (HMAC-SHA256 over timestamp + connection + raw bytes, streamed 128 KiB cap), per-connection keys encrypted with AES-256-GCM, exact email matching to active LP contacts, strict Deal Lead visibility, atomic deduplication, tombstones on delete | Merged; not deployed to hosted |
+| **Cycle 6** | **Idempotent Email & Meeting Sync:** synthetic signed webhook receiver (HMAC-SHA256 over timestamp + connection + raw bytes, streamed 128 KiB cap), per-connection keys encrypted with AES-256-GCM, exact email matching to active LP contacts, strict Deal Lead visibility, atomic deduplication, tombstones on delete | Merged; live sync functions not claimed as deployed |
+| **Cycle 7** | **AI Extraction & Human Review:** Gemini reads one synced communication and proposes a soft-circle amount with the verbatim sentence behind it. A person approves, edits or dismisses it; only then does the deal change | Shipped; checked on hosted dev with a live model |
 
-### In progress and planned (Cycles 7–8)
+### In progress and planned
 
 | Cycle | Scope | Status |
 | :--- | :--- | :--- |
-| **Cycle 7** | **AI Extraction & Human Review:** Gemini reads one synced communication and proposes a soft-circle amount with the verbatim sentence behind it. A person approves, edits or dismisses it; only then does the deal change | Built on `cycle-7-hitl-ai`; not merged or deployed; no live Gemini run yet |
-| **Cycle 8** | **Roadshows & End-to-End Verification:** Roadshow scheduling/tracking and Playwright browser E2E test coverage | Planned |
+| **Cycle 8** | **Fundraise Desk:** (8.1) honest text, new navigation, Activity log, privacy and header hardening; (8.2) Home with raised, moved and at-risk numbers, next steps per deal, search; (8.3) one timeline per LP, CSV export, Playwright tests | 8.1 built, in review; 8.2 and 8.3 planned |
+| **Cycles 9–13** | AI message intake, diligence Q&A, meeting briefs and LP updates, real mailbox capture, answer library and PDF stamping ([plan](docs/V2_MASTER_PLAN.md)) | Planned |
 
 ---
 
@@ -62,7 +63,7 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 - **Data Model:** 6 RLS-protected tables (`lp_portal_access`, `vdr_folders`, `vdr_documents`, `vdr_document_versions`, `vdr_permissions`, `vdr_access_logs`) with `SELECT`-only grants for authorized internal roles and all writes routed through `SECURITY DEFINER` RPCs.
 - **Upload Lifecycle:** `begin -> upload -> finalize` flow against the private `vdr-documents` bucket (25 MB limit, PDF-only), plus server-side `discard` for abandoned or failed drafts.
 - **Controlled Access (`vdr-access` Edge Function):** Authenticated via `verify_jwt = true` + `getClaims()`. Every read request re-verifies tenant and grant authorization live via a user-scoped RPC before minting a 60-second signed URL strictly on an explicit `POST` action (never prefetched on page load). No URL is returned unless the access-link log entry is recorded.
-- **External LP Isolation:** External LPs are redirected to `/vdr` across all 8 internal routes before any internal data reader runs. Portal access is bound explicitly by an admin (never inferred from a matching email). Flipping a document to `internal_only` permanently revokes active LP grants; turning it off later does not restore previous shares.
+- **External LP Isolation:** External LPs are redirected to `/vdr` across every internal route before any internal data reader runs. Portal access is bound explicitly by an admin (never inferred from a matching email). Flipping a document to `internal_only` permanently revokes active LP grants; turning it off later does not restore previous shares.
 
 ### AI Suggestions & Human Review (Cycle 7)
 - **One effect only:** an approval can set a deal's soft circle, through the same `move_deal_stage` RPC the pipeline uses. AI never proposes a hard circle or a close, and cannot downgrade one.
@@ -79,7 +80,8 @@ The codebase is built incrementally in vertical cycles, prioritizing database-en
 - **Audit semantics:** `vdr_access_logs` records `"Access link issued"` (with link expiry timestamp), not `"Viewed"` or `"Downloaded"`, because the server cannot verify client-side behavior after a signed URL is issued.
 - **Watermarking:** Watermark settings are tracked as metadata in v1 and are not yet stamped onto PDF bytes.
 - **Local PGlite concurrency limits:** PGlite runs on a single connection, so true multi-connection race conditions (e.g., concurrent write lock contention and parallel duplicate webhook deliveries) cannot be proven locally and require live multi-session verification on hosted Postgres.
-- **Pending follow-ups:** Running the Cycle 4 two-connection concurrency test (`F1`), and completing Deal Lead and sandbox VDR browser QA.
+- **Pending follow-ups:** Running the Cycle 4 two-connection concurrency test (`F1`), live checks of the sync functions, and Deal Lead and sandbox VDR browser QA.
+- **Security headers:** pages cannot be framed by other sites (`frame-ancestors 'none'`). There is no script policy yet, so this is not protection against script injection.
 
 ---
 
@@ -121,7 +123,7 @@ All pull requests targeting `main` run through GitHub Actions CI (`Typecheck, Li
 
 - **Typecheck:** `npx tsc --noEmit`
 - **Lint:** `npm run lint`
-- **Automated Tests:** `npm test` — **1,262 tests across 58 files** (PGlite RLS & privilege tests, backend/action suites, Edge Function handler tests, UI render and route-guard tests)
+- **Automated Tests:** `npm test` — **1,328 tests across 62 files** (PGlite RLS & privilege tests, backend/action suites, Edge Function handler tests, UI render and route-guard tests)
 - **Production Build:** `npm run build`
 - **Deno Verification:** `deno check` on all four Edge Functions (Gate 5 in CI)
 

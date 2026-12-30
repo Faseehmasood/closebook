@@ -14,7 +14,7 @@ export default function WorkspaceMembersLoading(): React.JSX.Element {
       className="space-y-8"
     >
       <span className="sr-only">
-        Loading workspace member directory and RBAC controls...
+        Loading workspace members...
       </span>
 
       {/* Header Skeleton */}

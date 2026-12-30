@@ -44,7 +44,7 @@ export function ConnectionsTable({
             <TableRow key={connection.id}>
               <TableCell>
                 <span className="block break-words font-medium">{connection.label}</span>
-                <span className="block font-mono text-[11px] text-muted-foreground">
+                <span className="block font-mono text-xs text-muted-foreground">
                   ID {connection.id}
                 </span>
                 <Link

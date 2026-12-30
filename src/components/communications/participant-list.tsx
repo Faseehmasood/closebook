@@ -50,7 +50,7 @@ export function ParticipantList({
                 {participant.displayName || participant.email}
               </p>
               {participant.displayName ? (
-                <p className="break-all font-mono text-[11px] text-muted-foreground">
+                <p className="break-all font-mono text-xs text-muted-foreground">
                   {participant.email}
                 </p>
               ) : null}

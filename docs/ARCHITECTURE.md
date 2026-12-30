@@ -1,7 +1,7 @@
 # Closebook — System Architecture (`docs/ARCHITECTURE.md`)
 
 > **Living Document Rule:** Keep this file **under 120 lines**. Every agent MUST read this file before scanning directories.
-> **Current State:** Cycles 1-6 are merged to `main` (`13bd36f`, CI green). Cycle 7 (AI suggestions with human review) is built on `cycle-7-hitl-ai`: **not merged, not deployed, no live Gemini call yet**. Per these docs hosted `closebook-dev` has the Cycle 2-5 migrations and `vdr-access` only. `1262` Vitest tests in `58` files. NOT YET RUN: Cycle 6 hosted checks (`docs/BACKEND.md` §12.7), Cycle 7 live checks (§13.7), Cycle 4 F1 concurrency check (§10.6).
+> **Current State:** Cycles 1-7 are merged to `main` (`691f559`). Hosted `closebook-dev` has the Cycle 2-7 migrations, `vdr-access` and `ai-extract`; the AI review flow was checked in the browser against live `gemini-helium` (user-reported). `sync-ingest` and `sync-connections` are **not claimed as deployed**. PR 8.1 (Truth & Foundation) is built on `cycle-8-1-truth-foundation`: not merged, its migration not on hosted. `1328` Vitest tests in `62` files. NOT YET RUN: Cycle 6 live sync checks (`docs/BACKEND.md` §12.7), two-connection checks incl. Cycle 4 F1 (§10.6).
 
 ## 1. System Overview
 
@@ -35,7 +35,7 @@ flowchart LR
 
 | Path / Glob | Owner | Purpose |
 | :--- | :--- | :--- |
-| `AGENTS.md`, `docs/*.md`, root toolchain & `src/middleware.ts` | `Orchestrator` | Constitution, living docs, build/lint/test/CI configs (`playwright` deferred to Cycle 8) & middleware entry |
+| `AGENTS.md`, `docs/*.md`, root toolchain & `src/middleware.ts` | `Orchestrator` | Constitution, living docs, build/lint/test/CI configs (`playwright` arrives in PR 8.3) & middleware entry |
 | `.agents/agents/*.md` | `Orchestrator` | 5 specialized read-only & write-scoped subagent definitions |
 | `supabase/config.toml` | `Orchestrator` | Auth email-confirmation settings; `verify_jwt = true` for `vdr-access`, `sync-connections` and `ai-extract`, `false` only for `sync-ingest` (ownership not yet assigned in AGENTS.md) |
 | `supabase/migrations/**`, `supabase/seed.sql` | `db-backend-builder` | Versioned SQL schemas, indexes, RLS policies, triggers, synthetic seeds (starts Cycle 2) |
@@ -49,9 +49,9 @@ flowchart LR
 | `tests/{backend,rls}/**` | `db-backend-builder` | Vitest unit tests & PGlite cross-tenant RLS suites (harness in `tests/rls/helpers/` auto-loads all migrations) |
 | `tests/{integrations,ai}/**` | `integrations-ai-builder` | Webhook signature, replay idempotency & Gemini Zod/HITL Vitest suites |
 | `tests/ui/**` | `ui-builder` | Vitest render tests (`react-dom/server`, node environment) for audit, pipeline, VDR and sync views |
-| `tests/e2e/**` | `ui-builder` | Playwright end-to-end institutional user journeys (Cycle 8) |
+| `tests/e2e/**` | `ui-builder` | Playwright end-to-end user journeys (PR 8.3; empty today) |
 
-## 3. Eight-Cycle Production Roadmap
+## 3. Production Roadmap (Cycle 8 onward: `docs/V2_MASTER_PLAN.md`)
 
 | Cycle | Milestone | Core Deliverables | Status |
 | :--- | :--- | :--- | :--- |
@@ -61,6 +61,9 @@ flowchart LR
 | **Cycle 3** | **Funds & Institutional LP Directory** | `funds`, `lp_institutions`, `lp_contacts` schemas & RLS; mandate filtering, search & pagination; purely fictitious institutional seed data. | **Done** (audit PASS; migration on `closebook-dev`; some live checks pending) |
 | **Cycle 4** | **Capital Formation Pipeline & Commitments** | `deals`, `deal_commitments`, `deal_stage_events`; Kanban + tabular pipeline; soft-circle, hard-circle & closed ledger; fund close analytics. Built: deal RPCs, whole-fund hard cap, idempotent closes, pipeline board/table/detail screens, audit-log UI follow-up. | **Done, merged** (`24a5222`; Owner QA reported; other roles pending; F1 NOT RUN) |
 | **Cycle 5** | **Virtual Data Room (VDR) & Audit Trail** | Private bucket `vdr-documents`; six VDR tables; `vdr-access` Edge Function (60 s signed URLs, discard); watermark metadata (not stamped into PDFs); LP portal. | **Done, merged** (`5f90f2b`; deployed to `closebook-dev`; two-user QA reported) |
-| **Cycle 6** | **Idempotent Email & Meeting Sync** | `sync_connections`, `communications`, `communication_participants`, `webhook_events`; `sync-ingest` + `sync-connections` functions; settings, unmatched, detail and LP timeline screens. Synthetic provider only (no Gmail/Outlook OAuth). | **Done, merged** (`13bd36f`; not deployed) |
-| **Cycle 7** | **Human-in-the-Loop AI Intelligence** | `ai_suggestions`, four RPCs, `ai-extract`, Review queue, five audit actions. Narrowed by approval to one workflow: soft-circle amount + verbatim quote. Sentiment, objections and next steps deferred. | **Built, not merged or deployed** |
-| **Cycle 8** | **Roadshows, Executive Analytics & E2E** | `roadshows`, `roadshow_meetings`, AI pre-meeting LP briefs, GP executive fundraising dashboard, Playwright E2E suite & final security hardening. | Pending |
+| **Cycle 6** | **Idempotent Email & Meeting Sync** | `sync_connections`, `communications`, `communication_participants`, `webhook_events`; `sync-ingest` + `sync-connections` functions; settings, unmatched, detail and LP timeline screens. Synthetic provider only (no Gmail/Outlook OAuth). | **Done, merged** (`13bd36f`; migration on `closebook-dev`; sync functions not claimed as deployed) |
+| **Cycle 7** | **Human-in-the-Loop AI Intelligence** | `ai_suggestions`, four RPCs, `ai-extract`, Review queue, five audit actions. Narrowed by approval to one workflow: soft-circle amount + verbatim quote. Sentiment, objections and next steps deferred. | **Done, merged** (`691f559`; deployed to `closebook-dev`; browser QA reported) |
+| **Cycle 8** | **Fundraise Desk** (`docs/CYCLE_8_BLUEPRINT.md`) | **8.1** truth fixes, navigation, Activity log, anti-framing headers, invitee-email privacy, safe demo sign-in. **8.2** Home numbers, plans, flags, deal drawer, search. **8.3** LP timeline, quick log, CSV, Playwright. | **8.1 built**; 8.2 and 8.3 not started |
+| **Cycle 9** | **AI Intake** | Automatic message intake, replies tied to deals, "review updated in another tab" notice. | Planned |
+| **Cycle 10** | **Diligence Room** | Per-LP document activity, bulk share, Q&A between LPs and the GP. | Planned |
+| **Cycles 11-13** | **Meetings & LP updates; real mail capture; diligence library & closing** | Includes roadshows (11) and PDF stamping (13); see the master plan. | Planned |

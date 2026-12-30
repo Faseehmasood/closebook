@@ -17,7 +17,7 @@ export function PipelineContentSkeleton(): React.JSX.Element {
       </div>
       <div
         aria-hidden="true"
-        className="grid auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-hidden"
+        className="relative grid auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-hidden"
       >
         {COLUMNS.map((item) => (
           <Skeleton key={item} className="h-64 w-full rounded-lg" />
